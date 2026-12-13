@@ -39,7 +39,7 @@
 ],
  "searches_per_run": 5,
   "alert_feeds": [],
-  "core_skills": ["Verilog", "Digital Electronics", "SystemVerilog", "Static Timing Analysis", "Python", "Vivado", "Git", "Github", "Quartus", "Iverilog", "Gtkwave", "OpenLane", "Physical Design"],
+  "core_skills": ["Verilog", "Digital Electronics", "SystemVerilog", "Static Timing Analysis", "Python", "Vivado", "Git", "Github", "Quartus", "Iverilog", "Gtkwave", "OpenLane", "Physical Design, Tcl, SoC, Design Verification, Perl, Protocols, APB, TestBench, Finite State Machine, FSM, RTL Coding, RTL Design, Physical Design"],
 "ai_skills": ["RTL design","Functional verification","Physical design","FPGA","CMOS","SystemVerilog","UVM","Synthesis","Static timing analysis","Digital design","Verilog HDL"], 
 "good_titles": ["RTL Design Engineer", "RTL Intern", "Physical Design Engineer", "PD Intern", "Physical Design Intern", "Graduate Trainee", "Graduate Apprentice", "Trainee"],
   "good_locations": ["Ahmedabad","Gujarat","Hyderabad", "Bangalore", "Bengaluru","Pune","Noida", "remote", "India"],
