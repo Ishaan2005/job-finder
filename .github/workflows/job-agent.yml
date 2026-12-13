@@ -93,12 +93,16 @@ jobs:
             agent/target
           key: rust-${{ runner.os }}-${{ hashFiles('agent/Cargo.lock') }}
 
+      - name: Build Rust job agent
+        run: cargo build --release --locked --manifest-path agent/Cargo.toml
+
       - name: Run Rust job agent
-        run: cargo run --release --manifest-path agent/Cargo.toml
+        run: ./agent/target/release/job-agent
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SLOT: ${{ needs.check.outputs.slot }}
           PAGES_URL: ${{ needs.check.outputs.pages_url }}
+
 
       - uses: actions/configure-pages@v6
         continue-on-error: true   # only reads Pages settings; a GitHub hiccup here shouldn't stop the deploy
