@@ -44,7 +44,7 @@
   "good_titles": ["RTL Design Engineer", "RTL Intern", "Physical Design Engineer", "PD Intern", "Physical Design Intern", "Graduate Trainee", "Graduate Apprentice", "Trainee"],
   "good_locations": ["Ahmedabad","Gujarat","Hyderabad", "Bangalore", "Bengaluru","Pune","Noida", "remote", "India"],
   "domain_bonus": ["semiconductor","asic","fpga","chip design","eda","silicon","microelectronics"],
-  "include": ["fresher", "internship", "trainee", "0-1 years", "0-2 years"],
+"exclude": ["sales executive","telecaller","data entry","marketing","web developer", "Network Engineer", "System Administrator,", "AI Engineer", "Data analytics"],
   "max_post_age_days": 10,
   "keep_days": 10,
   "dashboard_min_score": 40,
