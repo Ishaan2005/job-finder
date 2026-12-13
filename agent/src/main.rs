@@ -1333,6 +1333,22 @@ async fn main() -> Result<()> {
 
     // Keep only recent postings. Relative dates ("3 days ago") become real dates for the dashboard.
     let today_d = now.date_naive();
+
+  
+
+    println!("\n--- DEBUG: Jobs before skill filtering ---");
+    for (i, job) in found.iter().take(10).enumerate() {
+    println!(
+            "{}. TITLE: {}\n   COMPANY: {}\n   SUMMARY: {}\n",
+            i + 1,
+            job.title,
+            job.company,
+            job.summary
+        );
+    }
+    println!("--- END DEBUG ---\n");
+ 
+
     // Drop jobs that mention none of your skills (e.g. building architects, sales, writers)
     if p.require_skill_match {
         let before = found.len();
