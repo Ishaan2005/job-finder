@@ -40,7 +40,6 @@
  "searches_per_run": 5,
   "alert_feeds": [],
   "core_skills": ["Verilog", "Digital Electronics", "SystemVerilog", "Static Timing Analysis", "Python", "Vivado", "Git", "Github", "Quartus", "Iverilog", "Gtkwave", "OpenLane", "Physical Design"],
-  "ai_skills": ["langchain", "langgraph", "rag", "llm", "generative ai", "genai", "gen ai", "agentic", "openai", "prompt engineering", "vector"],
   "good_titles": ["RTL Design Engineer", "RTL Intern", "Physical Design Engineer", "PD Intern", "Physical Design Intern", "Graduate Trainee", "Graduate Apprentice", "Trainee"],
   "good_locations": ["Ahmedabad","Gujarat","Hyderabad", "Bangalore", "Bengaluru","Pune","Noida", "remote", "India"],
   "domain_bonus": ["semiconductor","asic","fpga","chip design","eda","silicon","microelectronics"],
