@@ -1,4 +1,4 @@
-//! Job Agent (Rust)
+/! Job Agent (Rust)
 //! 1. Groq web search across public job listings and company sites
 //! 2. Merge with the previous run (from your live GitHub Pages site) and drop old jobs
 //! 3. Score new jobs against your profile (keywords + Groq AI)
