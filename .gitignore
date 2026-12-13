@@ -1,2 +1,22 @@
 agent/target/
 site/jobs.json
+
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local credentials and secret directories
+secrets/
+credentials/
+
+# Local development files
+.DS_Store
+Thumbs.db
