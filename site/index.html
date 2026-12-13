@@ -3,64 +3,94 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
-<title>Job Tracker – Sandeep Miriyala</title>
+<title>VLSI Job Tracker – Ishaan Bhimajiyani</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#000633">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="apple-touch-icon" href="icons/apple-mobile-web-app-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Job Tracker">
+<meta name="apple-mobile-web-app-title" content="VLSI Job Tracker">
 <style>
-  :root { --navy:#000633; --brand:#0053ED; --ink:#1d2430; --muted:#5b6576; --line:#e3e6eb; --bg:#f4f6f9; --green:#1f8a4c; --amber:#c98a00; --red:#c0392b; --blue:#2563eb; }
+  :root { --navy:#000633; --brand:#0053ED; --ink:#1d2430; --muted:#5b6576; --line:#e3e6eb; --bg:#f4f6f9; --green:#1f8a4c; --amber:#b77900; --red:#c0392b; --blue:#2563eb; }
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
-  main { max-width:1180px; margin:0 auto; padding:20px 16px 60px; }
+  main { max-width:1240px; margin:0 auto; padding:20px 16px 60px; }
   header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
   h1 { margin:0; font-size:24px; }
   .sub { margin:4px 0 0; color:var(--muted); font-size:13px; }
-  .hbtns { display:flex; gap:8px; flex-wrap:wrap; }
-  button, .btn { font:inherit; font-size:14px; border-radius:8px; padding:8px 14px; cursor:pointer; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+  .hbtns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button, .btn { font:inherit; font-size:13px; border-radius:8px; padding:8px 12px; cursor:pointer; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+  button:hover, .btn:hover { border-color:#bcc3cf; }
   .primary { background:var(--navy); color:#fff; border-color:var(--navy); }
   .green { background:var(--green); color:#fff; border-color:var(--green); }
   #install { display:none; }
   #offline { display:none; background:#fff4d6; color:#7a5600; padding:8px 12px; border-radius:8px; font-size:13px; margin-top:12px; }
 
-  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(122px,1fr)); gap:10px; margin:18px 0; }
-  .stat { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; cursor:pointer; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(122px,1fr)); gap:10px; margin:16px 0; }
+  .stat { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; cursor:pointer; transition:border-color .15s; }
   .stat:hover { border-color:var(--navy); }
-  .stat .n { font-size:26px; font-weight:700; }
-  .stat .l { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; }
+  .stat .n { font-size:24px; font-weight:700; }
+  .stat .l { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; margin-top:2px; }
 
-  .panels { display:grid; grid-template-columns:2fr 1fr; gap:10px; margin-bottom:14px; }
+  .panels { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:10px; margin-bottom:14px; }
   .panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
-  .panel h3 { margin:0 0 10px; font-size:14px; }
-  .bars { display:flex; align-items:flex-end; gap:6px; height:90px; }
+  .panel h3 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.03em; color:var(--muted); display:flex; justify-content:space-between; align-items:center; }
+  .bars { display:flex; align-items:flex-end; gap:5px; height:86px; }
   .bar { flex:1; display:flex; flex-direction:column; align-items:center; gap:4px; font-size:10px; color:var(--muted); }
   .bar div { width:100%; background:var(--navy); border-radius:4px 4px 0 0; min-height:2px; }
   .bar b { font-size:11px; color:var(--ink); }
-  .chips { display:flex; flex-wrap:wrap; gap:6px; }
-  .chip { font-size:12px; padding:4px 10px; border-radius:999px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; max-height:112px; overflow-y:auto; }
+  .chip { font-size:12px; padding:4px 9px; border-radius:999px; border:1px solid var(--line); background:#fff; cursor:pointer; white-space:nowrap; }
   .chip.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .chip.strong { border-color:#b7e4c7; background:#eefaf2; color:#145a32; }
+  .chip.strong.on { background:#1f8a4c; color:#fff; border-color:#1f8a4c; }
+  .chip.possible { border-color:#f9e79f; background:#fef9e7; color:#7d5a00; }
+  .chip.possible.on { background:#c98a00; color:#fff; border-color:#c98a00; }
+  .chip.weak { border-color:#d5d8dc; background:#f8f9fa; color:#566573; }
+  .chip.weak.on { background:#566573; color:#fff; border-color:#566573; }
+
+  .runs-box { background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin-bottom:14px; }
+  .runs-box summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--navy); list-style:none; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+  .runs-list { margin-top:10px; display:grid; gap:8px; }
+  .run-item { border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:12px; background:#fafbfc; }
+  .run-head { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-weight:600; margin-bottom:5px; }
+  .run-srcs { display:flex; flex-wrap:wrap; gap:5px; }
+  .badge { font-size:11px; padding:2px 7px; border-radius:999px; font-weight:600; display:inline-block; }
+  .b-ok { background:#e7f6ee; color:#145a32; }
+  .b-warn { background:#fef5e7; color:#7d5a00; }
+  .b-err { background:#fdecea; color:#922b21; }
+  .b-skip { background:#eef2f7; color:#5b6576; }
+  .b-active { background:#e7f6ee; color:#145a32; }
+  .b-uncertain { background:#fef5e7; color:#7d5a00; }
+  .b-expired { background:#fdecea; color:#922b21; }
 
   .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 10px; }
-  .tab { padding:7px 12px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; font-size:14px; }
+  .tab { padding:7px 12px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; font-size:13px; }
   .tab.on { background:var(--navy); color:#fff; border-color:var(--navy); }
-  .tab span { opacity:.7; margin-left:4px; }
-  .bar2 { display:flex; gap:12px; flex-wrap:wrap; align-items:center; background:#fff; padding:10px 12px; border-radius:12px; border:1px solid var(--line); margin-bottom:12px; }
-  .bar2 label { font-size:14px; display:flex; gap:8px; align-items:center; }
-  input[type=text], input[type=date], select { border:1px solid #cfd4dc; border-radius:8px; padding:7px 9px; font-size:14px; background:#fff; }
-  #q { flex:1; min-width:200px; }
+  .tab span { opacity:.75; margin-left:4px; }
 
-  .job { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; display:grid; grid-template-columns:60px 1fr auto; gap:14px; margin-bottom:10px; }
-  .score { color:#fff; border-radius:12px; font-weight:700; font-size:20px; height:54px; display:flex; align-items:center; justify-content:center; }
+  .filters { display:grid; gap:10px; background:#fff; padding:12px; border-radius:12px; border:1px solid var(--line); margin-bottom:12px; }
+  .filter-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .filter-row label { font-size:13px; display:flex; gap:6px; align-items:center; color:var(--muted); }
+  input[type=text], input[type=password], input[type=date], input[type=number], select { border:1px solid #cfd4dc; border-radius:8px; padding:6px 9px; font-size:13px; background:#fff; color:var(--ink); }
+  #q { flex:1; min-width:210px; }
+  #minv { width:60px; }
+
+  .job { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; display:grid; grid-template-columns:66px 1fr auto; gap:14px; margin-bottom:10px; }
+  .score-col { display:flex; flex-direction:column; align-items:center; gap:5px; }
+  .score { width:62px; color:#fff; border-radius:12px; font-weight:700; font-size:20px; height:52px; display:flex; align-items:center; justify-content:center; }
+  .tier-lbl { font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
   .title { font-weight:600; font-size:16px; color:var(--navy); text-decoration:none; }
-  .meta { font-size:13px; color:#3c4657; margin-top:3px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .title:hover { text-decoration:underline; }
+  .meta { font-size:13px; color:#3c4657; margin-top:4px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .src { font-size:11px; padding:2px 8px; border-radius:999px; background:#eef2f7; color:var(--navy); font-weight:600; }
   .new { font-size:11px; padding:2px 8px; border-radius:999px; background:#e7f6ee; color:var(--green); font-weight:700; }
-  .reason { font-size:13px; margin-top:6px; }
+  .skill-tag { font-size:11px; padding:2px 7px; border-radius:6px; background:#f0f4ff; color:#1e40af; border:1px solid #dbeafe; }
+  .desc { font-size:13px; color:#2f3847; margin-top:7px; line-height:1.45; }
+  .reason { font-size:12px; color:var(--muted); margin-top:5px; }
   .missing { font-size:12px; color:#8a5a00; margin-top:3px; }
   .actions { display:grid; gap:6px; justify-items:end; align-content:start; }
   .actions .row { display:flex; gap:6px; }
@@ -70,33 +100,22 @@
   .dlg { padding:18px; }
   .dlg h2 { margin:0 0 4px; font-size:18px; }
   .dlg .who { color:var(--muted); font-size:13px; margin-bottom:12px; }
-  .dlg label { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; }
-  .dlg input, .dlg textarea { width:100%; border:1px solid #cfd4dc; border-radius:8px; padding:9px; font:inherit; font-size:14px; margin:4px 0 12px; }
-  .dlg textarea { min-height:260px; resize:vertical; line-height:1.45; }
-  .dlg .foot { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+  .dlg label { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; display:block; margin-top:8px; }
+  .dlg input, .dlg textarea { width:100%; border:1px solid #cfd4dc; border-radius:8px; padding:9px; font:inherit; font-size:14px; margin:4px 0 8px; }
+  .dlg textarea { min-height:220px; resize:vertical; line-height:1.45; }
+  .dlg .foot { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-top:10px; }
   .empty { background:#fff; border:1px dashed #cfd4dc; border-radius:12px; padding:24px; text-align:center; color:var(--muted); }
-  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:8px; font-size:14px; display:none; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:8px; font-size:14px; display:none; z-index:99; }
 
-  @media (max-width:760px) {
-    .stats { grid-template-columns:repeat(4,1fr); gap:6px; }
-    .stat { padding:8px; border-radius:10px; }
-    .stat .n { font-size:20px; }
-    .stat .l { font-size:9px; letter-spacing:0; }
-    h1 { font-size:21px; }
-    .panels { grid-template-columns:1fr; }
-    .job { grid-template-columns:52px 1fr; }
-    .actions { grid-column:1 / -1; justify-items:start; }
-  }
   .brandrow { display:flex; align-items:center; gap:12px; }
   .logo { border-radius:10px; flex:none; }
   #allDates.on, #today.on { background:var(--navy); color:#fff; border-color:var(--navy); }
-  #minv { width:64px; border:1px solid #cfd4dc; border-radius:8px; padding:6px 8px; font-size:14px; }
   .view { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
   .view button { border:0; border-radius:0; padding:7px 12px; }
   .view button.on { background:var(--navy); color:#fff; }
   .tablewrap { background:#fff; border:1px solid var(--line); border-radius:12px; overflow:auto; }
-  table.grid { width:100%; border-collapse:collapse; font-size:14px; }
-  .grid th { position:sticky; top:0; background:#f8f9fb; text-align:left; font-size:12px; text-transform:uppercase; letter-spacing:.03em; color:var(--muted); padding:10px; border-bottom:1px solid var(--line); white-space:nowrap; cursor:pointer; user-select:none; }
+  table.grid { width:100%; border-collapse:collapse; font-size:13px; }
+  .grid th { position:sticky; top:0; background:#f8f9fb; text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.03em; color:var(--muted); padding:10px; border-bottom:1px solid var(--line); white-space:nowrap; cursor:pointer; user-select:none; }
   .grid th[aria-sort] { color:var(--navy); }
   .grid th[aria-sort="ascending"]::after { content:" ▲"; }
   .grid th[aria-sort="descending"]::after { content:" ▼"; }
@@ -108,8 +127,17 @@
   .grid .tt { font-weight:600; color:var(--ink); text-decoration:none; }
   .grid .tt:hover { text-decoration:underline; }
   .grid .nowrap { white-space:nowrap; }
-  .grid select { padding:4px 6px; font-size:13px; }
-  .grid .btn, .grid button { padding:5px 10px; font-size:13px; }
+  .grid select { padding:4px 6px; font-size:12px; }
+  .grid .btn, .grid button { padding:5px 9px; font-size:12px; }
+
+  @media (max-width:760px) {
+    .stats { grid-template-columns:repeat(3,1fr); gap:6px; }
+    .stat { padding:8px; border-radius:10px; }
+    .stat .n { font-size:19px; }
+    h1 { font-size:20px; }
+    .job { grid-template-columns:56px 1fr; }
+    .actions { grid-column:1 / -1; justify-items:start; }
+  }
 </style>
 </head>
 <body>
@@ -118,14 +146,15 @@
     <div class="brandrow">
       <img src="icons/icon.svg" alt="" width="40" height="40" class="logo">
       <div>
-      <h1>Job Tracker</h1>
-      <p class="sub" id="sub">.NET + Agentic AI roles · Sandeep Miriyala</p>
+        <h1>VLSI &amp; Semiconductor Job Tracker</h1>
+        <p class="sub" id="sub">RTL, ASIC, Verification, Physical Design &amp; FPGA · Ishaan Bhimajiyani</p>
       </div>
     </div>
     <div class="hbtns">
       <button id="install" class="green">Install app</button>
-      <button id="export" title="Save your Applied / Interview statuses to a file">Backup</button>
-      <button id="import" title="Load statuses from a backup file">Restore</button>
+      <button id="syncBtn" title="Sync Saved/Applied tracker across browsers and devices via a private GitHub Gist">Cloud Sync</button>
+      <button id="export" title="Download backup JSON">Backup</button>
+      <button id="import" title="Restore from backup JSON">Restore</button>
       <input type="file" id="importFile" accept="application/json" hidden>
     </div>
   </header>
@@ -135,25 +164,66 @@
 
   <section class="panels">
     <div class="panel">
-      <h3>Applications – last 14 days</h3>
+      <h3>Applications (14 days)</h3>
       <div class="bars" id="chart"></div>
     </div>
     <div class="panel">
-      <h3>Jobs by source</h3>
+      <h3>Match Tiers &amp; Sources</h3>
+      <div class="chips" id="tiers" style="margin-bottom:8px;"></div>
       <div class="chips" id="sources"></div>
+    </div>
+    <div class="panel">
+      <h3>Top Companies &amp; Locations</h3>
+      <div class="chips" id="companies" style="margin-bottom:8px;"></div>
+      <div class="chips" id="locations"></div>
+    </div>
+    <div class="panel">
+      <h3>Role Categories</h3>
+      <div class="chips" id="roles"></div>
     </div>
   </section>
 
+  <details class="runs-box" id="runsBox">
+    <summary>
+      <span>Latest Discovery Runs &amp; Source Health</span>
+      <span id="runsSummary" style="font-weight:400; color:var(--muted);">Loading…</span>
+    </summary>
+    <div class="runs-list" id="runsList"></div>
+  </details>
+
   <div class="tabs" id="tabs"></div>
-  <div class="bar2">
-    <label>Posted on <input type="date" id="jobDate" aria-label="Show jobs posted on this date"></label>
-    <button id="today" type="button" title="Show jobs posted today">Today</button>
-    <button id="allDates" type="button" title="Show every job kept (last 10 days)">Last 10 days</button>
-    <label>Min score <input type="number" id="minv" min="0" max="100" step="1" value="40" aria-label="Minimum score"> <input type="range" id="min" min="0" max="100" step="1" value="40" aria-label="Minimum score slider"></label>
-    <input type="text" id="q" placeholder="Search title, company, city…">
-    <label>Sort <select id="sort"><option value="date">Newest posted</option><option value="score">Best match</option></select></label>
-    <div class="view" role="group" aria-label="View">
-      <button type="button" data-view="cards">Cards</button><button type="button" data-view="table">Table</button>
+
+  <div class="filters">
+    <div class="filter-row">
+      <input type="text" id="q" placeholder="Search job title, company, location, or skill (e.g. Verilog, RTL, AMD)…">
+      <label>Posted on <input type="date" id="jobDate" aria-label="Show jobs posted on this date"></label>
+      <button id="today" type="button">Today</button>
+      <button id="allDates" type="button">Last 14 days</button>
+      <label>Min score <input type="number" id="minv" min="0" max="100" step="1" value="40" aria-label="Minimum score"> <input type="range" id="min" min="0" max="100" step="1" value="40" aria-label="Minimum score slider"></label>
+    </div>
+    <div class="filter-row">
+      <label>Company <select id="fCompany"><option value="">All companies</option></select></label>
+      <label>Location <select id="fLocation"><option value="">All locations</option></select></label>
+      <label>Source <select id="fSource"><option value="">All sources</option></select></label>
+      <label>Role <select id="fRole"><option value="">All roles</option></select></label>
+      <label>Experience <select id="fExp">
+        <option value="">All experience</option>
+        <option value="fresher">Fresher / Intern / 0-1 yr</option>
+        <option value="0-2">0-2 / 0-3 years</option>
+        <option value="2+">2+ years</option>
+        <option value="unknown">Unspecified</option>
+      </select></label>
+      <label>Match <select id="fTier">
+        <option value="">All matches</option>
+        <option value="Strong">Strong</option>
+        <option value="Possible">Possible</option>
+        <option value="Weak">Weak</option>
+      </select></label>
+      <label>Sort <select id="sort"><option value="date">Newest posted</option><option value="score">Best match</option></select></label>
+      <div class="view" role="group" aria-label="View">
+        <button type="button" data-view="cards">Cards</button><button type="button" data-view="table">Table</button>
+      </div>
+      <button type="button" id="clearFilters">Reset filters</button>
     </div>
   </div>
 
@@ -168,24 +238,50 @@
     <input id="dEmail" placeholder="Not listed in the posting – add one if you find it">
     <label>Subject</label>
     <input id="dSubject">
-    <label>Cover letter / email</label>
-    <textarea id="dLetter" placeholder="No cover letter yet – the agent writes one for new jobs scoring 60+."></textarea>
+    <label>Cover letter / application email</label>
+    <textarea id="dLetter" placeholder="No AI cover letter generated yet (optional). You can write or paste one here."></textarea>
     <div class="foot">
       <button id="dCopy">Copy letter</button>
       <a id="dMail" class="btn">Open in email</a>
-      <a id="dApply" class="btn primary" target="_blank" rel="noopener noreferrer">Open job & apply</a>
+      <a id="dApply" class="btn primary" target="_blank" rel="noopener noreferrer">Open job &amp; apply</a>
       <button id="dClose">Close</button>
     </div>
   </div>
 </dialog>
+
+<dialog id="syncDlg">
+  <div class="dlg">
+    <h2>Cross-Device Sync (Private GitHub Gist)</h2>
+    <p class="who">Keep Saved, Applied, Interview, Offer, and Rejected statuses synced across browsers and devices without storing private data in the public repository.</p>
+    <label>GitHub Personal Access Token (<code>gist</code> scope only, saved only in this browser)</label>
+    <input id="gToken" type="password" placeholder="ghp_... or github_pat_...">
+    <label>Private Gist ID (leave blank and click Create New Gist on your first device)</label>
+    <input id="gId" placeholder="e.g. a1b2c3d4e5f6...">
+    <div id="gStatus" class="sub" style="margin:6px 0 10px;">Not connected</div>
+    <div class="foot">
+      <button id="gCreate">Create Private Gist</button>
+      <button id="gPull">Pull from Gist</button>
+      <button id="gPush" class="primary">Save &amp; Push Now</button>
+      <button id="gDisconnect">Disconnect</button>
+      <button id="gClose">Close</button>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast"></div>
 
 <script>
-const STATUSES = ["New", "Shortlisted", "Applied", "Interview", "Offer", "Rejected", "Not interested"];
+const STATUSES = ["New", "Saved", "Applied", "Interview", "Offer", "Rejected", "Not interested"];
 const TABS = [
-  ["todo", "To apply"], ["Shortlisted", "Shortlisted"], ["Applied", "Applied"],
-  ["Interview", "Interview"], ["Offer", "Offer"], ["Rejected", "Rejected"], ["all", "All"],
+  ["todo", "To apply"],
+  ["Saved", "Saved"],
+  ["Applied", "Applied"],
+  ["Interview", "Interview"],
+  ["Offer", "Offer"],
+  ["Rejected", "Rejected"],
+  ["all", "All"],
 ];
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const safeJobUrl = (value) => {
@@ -194,55 +290,92 @@ const safeJobUrl = (value) => {
     return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url.href : "";
   } catch { return ""; }
 };
-const color = (s) => (s >= 75 ? "#1f8a4c" : s >= 60 ? "#c98a00" : "#7a8394");
+const color = (s) => (s >= 70 ? "#1f8a4c" : s >= 45 ? "#c98a00" : "#64748b");
 const todayStr = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-// Days since a YYYY-MM-DD date (null if unknown)
 const ageDays = (d) => {
   if (!/^\d{4}-\d{2}-\d{2}/.test(d || "")) return null;
   return Math.max(0, Math.round((Date.parse(todayStr()) - Date.parse(d.slice(0, 10))) / 86400000));
 };
 const postedText = (d) => {
   const a = ageDays(d);
-  if (a === null) return d ? "posted " + d : "";
+  if (a === null) return d ? "posted " + d : "date unknown";
   return a === 0 ? "posted today" : a === 1 ? "posted yesterday" : `posted ${a} days ago`;
 };
 
 let data = { jobs: [], runs: [] };
-let tab = "todo", source = "", selectedDate = todayStr(), tracker = {}, edits = {};
-// Empty date = all dates; otherwise only jobs first found on that day
-// A job's date = the day it was posted (falls back to the day the agent found it when the posting has no date)
+let tab = "todo", selectedDate = "", tracker = {}, edits = {};
+let filters = { source: "", company: "", location: "", role: "", exp: "", tier: "" };
+
 const jobDay = (j) => (/^\d{4}-\d{2}-\d{2}/.test(j.posted || "") ? j.posted.slice(0, 10) : j.first_seen || "");
 const jobsForSelectedDate = () => (selectedDate ? data.jobs.filter((j) => jobDay(j) === selectedDate) : data.jobs);
-// The date filter applies to "To apply" and "All". Shortlisted / Applied / Interview / Offer / Rejected always show every job.
 const jobsForTab = (t) => (t === "todo" || t === "all" ? jobsForSelectedDate() : data.jobs);
-try { tracker = JSON.parse(localStorage.getItem("tracker") || "{}"); } catch (e) {}
-try { edits = JSON.parse(localStorage.getItem("edits") || "{}"); } catch (e) {}
-const save = () => { try { localStorage.setItem("tracker", JSON.stringify(tracker)); localStorage.setItem("edits", JSON.stringify(edits)); } catch (e) {} };
-const statusOf = (j) => tracker[j.id]?.s || "New";
 
-function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; setTimeout(() => (t.style.display = "none"), 2200); }
+function migrateTracker(raw) {
+  const out = {};
+  for (const [k, v] of Object.entries(raw || {})) {
+    if (!v || typeof v !== "object") continue;
+    const s = v.s === "Shortlisted" ? "Saved" : v.s;
+    out[k] = { ...v, s };
+  }
+  return out;
+}
+
+try { tracker = migrateTracker(JSON.parse(localStorage.getItem("tracker") || "{}")); } catch (e) {}
+try { edits = JSON.parse(localStorage.getItem("edits") || "{}"); } catch (e) {}
+
+const statusOf = (j) => tracker[j.id]?.s || "New";
+const tierOf = (j) => j.match_tier || (j.score >= (data.strong_threshold || 70) ? "Strong" : j.score >= (data.possible_threshold || 45) ? "Possible" : "Weak");
+
+let pushTimer = null;
+function save(triggerCloud = true) {
+  try {
+    localStorage.setItem("tracker", JSON.stringify(tracker));
+    localStorage.setItem("edits", JSON.stringify(edits));
+  } catch (e) {}
+  if (triggerCloud && getGistCreds().token && getGistCreds().gistId) {
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => pushToGist(true), 900);
+  }
+}
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.style.display = "block";
+  setTimeout(() => (t.style.display = "none"), 2400);
+}
 
 function inTab(j, t) {
   const s = statusOf(j);
   if (t === "all") return true;
-  if (t === "todo") return s === "New" || s === "Shortlisted";
+  if (t === "todo") return s === "New" || s === "Saved";
   return s === t;
+}
+
+function matchesExpFilter(j, expFilter) {
+  if (!expFilter) return true;
+  const e = `${j.experience || ""} ${j.employment_type || ""} ${j.title || ""}`.toLowerCase();
+  if (expFilter === "unknown") return !(j.experience || "").trim();
+  if (expFilter === "fresher") return /fresher|intern|apprentice|trainee|graduate|0-1|0 yr|0 year/.test(e);
+  if (expFilter === "0-2") return /0-2|0-3|1-2|1-3|fresher|intern|graduate|trainee|0-1/.test(e);
+  if (expFilter === "2+") return /[2-9]\+|2-4|2-5|3-5|[3-9]\s*(yr|year)/.test(e);
+  return true;
 }
 
 function renderStats() {
   const jobs = jobsForSelectedDate();
   const count = (fn) => jobs.filter(fn).length;
   const all = Object.values(tracker);
-  const tcount = (fn) => all.filter(fn).length; // tracker keeps history even after old jobs drop off
-  const appliedToday = tcount((t) => t.applied === todayStr());
+  const tcount = (fn) => all.filter(fn).length;
+  const newToday = data.jobs.filter((j) => j.first_seen === todayStr()).length;
   const items = [
-    ["all", "Jobs found", jobs.length, "var(--navy)"],
-    ["today", "Posted today", data.jobs.filter((j) => jobDay(j) === todayStr()).length, "var(--blue)"],
-    ["todo", "Not applied", count((j) => ["New", "Shortlisted"].includes(statusOf(j))), "var(--amber)"],
-    ["Applied", "Total applied", tcount((t) => !!t.applied), "var(--green)"],
-    ["Applied", "Applied today", appliedToday, "var(--green)"],
-    ["Interview", "Interviews", tcount((t) => t.s === "Interview"), "#7c3aed"],
-    ["Offer", "Offers", tcount((t) => t.s === "Offer"), "#0e7490"],
+    ["all", "Total jobs", data.jobs.length, "var(--navy)"],
+    ["today", "New today", newToday, "var(--blue)"],
+    ["todo", "To apply", count((j) => ["New", "Saved"].includes(statusOf(j))), "var(--amber)"],
+    ["Saved", "Saved", tcount((t) => t.s === "Saved"), "#0284c7"],
+    ["Applied", "Applied", tcount((t) => !!t.applied || t.s === "Applied"), "var(--green)"],
+    ["Interview", "Interview", tcount((t) => t.s === "Interview"), "#7c3aed"],
+    ["Offer", "Offer", tcount((t) => t.s === "Offer"), "#0e7490"],
     ["Rejected", "Rejected", tcount((t) => t.s === "Rejected"), "var(--red)"],
   ];
   $("stats").innerHTML = items.map(([t, l, n, c]) => `<div class="stat" data-tab="${t}"><div class="n" style="color:${c}">${n}</div><div class="l">${l}</div></div>`).join("");
@@ -251,40 +384,120 @@ function renderStats() {
 function renderChart() {
   const days = [];
   for (let i = 13; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-    days.push(d);
+    days.push(new Date(Date.now() - i * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
   }
   const counts = days.map((d) => Object.values(tracker).filter((t) => t.applied === d).length);
   const max = Math.max(1, ...counts);
-  $("chart").innerHTML = days.map((d, i) => `<div class="bar" title="${d}: ${counts[i]} applied"><b>${counts[i] || ""}</b><div style="height:${(counts[i] / max) * 70}px"></div>${d.slice(8)}</div>`).join("");
+  $("chart").innerHTML = days.map((d, i) => `<div class="bar" title="${d}: ${counts[i]} applied"><b>${counts[i] || ""}</b><div style="height:${(counts[i] / max) * 66}px"></div>${d.slice(8)}</div>`).join("");
 }
 
-function renderSources() {
-  const by = {};
+function renderBreakdowns() {
   const jobs = jobsForSelectedDate();
-  jobs.forEach((j) => (by[j.source] = (by[j.source] || 0) + 1));
-  const list = Object.entries(by).sort((a, b) => b[1] - a[1]);
-  $("sources").innerHTML = `<span class="chip ${source ? "" : "on"}" data-src="">All ${jobs.length}</span>` +
-    list.map(([s, n]) => `<span class="chip ${source === s ? "on" : ""}" data-src="${esc(s)}">${esc(s)} ${n}</span>`).join("");
+  const countMap = (fn) => {
+    const m = {};
+    jobs.forEach((j) => {
+      const k = fn(j);
+      if (k) m[k] = (m[k] || 0) + 1;
+    });
+    return Object.entries(m).sort((a, b) => b[1] - a[1]);
+  };
+
+  // Match tiers
+  const tiers = { Strong: 0, Possible: 0, Weak: 0 };
+  jobs.forEach((j) => { const t = tierOf(j); tiers[t] = (tiers[t] || 0) + 1; });
+  $("tiers").innerHTML = ["Strong", "Possible", "Weak"].map((t) =>
+    `<span class="chip ${t.toLowerCase()} ${filters.tier === t ? "on" : ""}" data-filter-tier="${filters.tier === t ? "" : t}">${t} ${tiers[t] || 0}</span>`
+  ).join("");
+
+  // Sources
+  const srcs = countMap((j) => j.source);
+  $("sources").innerHTML = `<span class="chip ${filters.source ? "" : "on"}" data-filter-src="">All ${jobs.length}</span>` +
+    srcs.map(([s, n]) => `<span class="chip ${filters.source === s ? "on" : ""}" data-filter-src="${esc(s)}">${esc(s)} ${n}</span>`).join("");
+
+  // Companies (top 12 chips)
+  const comps = countMap((j) => j.company && j.company !== "Unknown" ? j.company : "");
+  $("companies").innerHTML = comps.slice(0, 12).map(([c, n]) =>
+    `<span class="chip ${filters.company === c ? "on" : ""}" data-filter-comp="${filters.company === c ? "" : esc(c)}">${esc(c)} ${n}</span>`
+  ).join("");
+
+  // Locations (top 10 chips)
+  const locs = countMap((j) => j.location || "");
+  $("locations").innerHTML = locs.slice(0, 10).map(([l, n]) =>
+    `<span class="chip ${filters.location === l ? "on" : ""}" data-filter-loc="${filters.location === l ? "" : esc(l)}">${esc(l)} ${n}</span>`
+  ).join("");
+
+  // Role categories
+  const roles = countMap((j) => j.role_category || "Semiconductor / ECE");
+  $("roles").innerHTML = `<span class="chip ${filters.role ? "" : "on"}" data-filter-role="">All roles</span>` +
+    roles.map(([r, n]) => `<span class="chip ${filters.role === r ? "on" : ""}" data-filter-role="${esc(r)}">${esc(r)} ${n}</span>`).join("");
+}
+
+function populateDropdowns() {
+  const uniq = (fn) => [...new Set(data.jobs.map(fn).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const fill = (id, label, vals, current) => {
+    const el = $(id);
+    el.innerHTML = `<option value="">${label}</option>` + vals.map((v) => `<option value="${esc(v)}"${v === current ? " selected" : ""}>${esc(v)}</option>`).join("");
+  };
+  fill("fCompany", "All companies", uniq((j) => j.company), filters.company);
+  fill("fLocation", "All locations", uniq((j) => j.location), filters.location);
+  fill("fSource", "All sources", uniq((j) => j.source), filters.source);
+  fill("fRole", "All roles", uniq((j) => j.role_category), filters.role);
+  $("fExp").value = filters.exp;
+  $("fTier").value = filters.tier;
+}
+
+function renderRuns() {
+  const runs = [...(data.runs || [])].reverse();
+  if (!runs.length) {
+    $("runsSummary").textContent = "No discovery runs recorded yet";
+    $("runsList").innerHTML = "";
+    return;
+  }
+  const latest = runs[0];
+  $("runsSummary").textContent = `Last run ${latest.at} IST · ${latest.found} relevant · ${latest.new} new · ${latest.total} stored${latest.zero_reason ? " · " + latest.zero_reason : ""}`;
+  $("runsList").innerHTML = runs.slice(0, 8).map((r) => {
+    const srcs = (r.sources || []).map((s) => {
+      const cls = s.status === "ok" ? "b-ok" : s.status === "rate_limited" ? "b-warn" : s.status === "skipped" ? "b-skip" : "b-err";
+      const title = `${s.kind} | fetched:${s.fetched} valid:${s.validated} rel:${s.relevant} new:${s.new_jobs} known:${s.already_known}${s.note ? " | " + s.note : ""}`;
+      return `<span class="badge ${cls}" title="${esc(title)}">${esc(s.source)}: ${s.status}${s.status === "ok" ? ` (${s.new_jobs}/${s.fetched})` : ""}</span>`;
+    }).join("");
+    return `<div class="run-item">
+      <div class="run-head">
+        <span>${esc(r.at)} IST</span>
+        <span>Relevant: ${r.found} · New: ${r.new} · Total: ${r.total}${r.zero_reason ? " · <em>" + esc(r.zero_reason) + "</em>" : ""}</span>
+      </div>
+      <div class="run-srcs">${srcs || "<span class='badge b-skip'>No per-source telemetry</span>"}</div>
+    </div>`;
+  }).join("");
 }
 
 function renderTabs() {
-  const jobs = jobsForSelectedDate();
-  $("tabs").innerHTML = TABS.map(([k, l]) => `<div class="tab ${tab === k ? "on" : ""}" data-tab="${k}">${l}<span>${jobsForTab(k).filter((j) => inTab(j, k)).length}</span></div>`).join("");
+  $("tabs").innerHTML = TABS.map(([k, l]) =>
+    `<div class="tab ${tab === k ? "on" : ""}" data-tab="${k}">${l}<span>${jobsForTab(k).filter((j) => inTab(j, k)).length}</span></div>`
+  ).join("");
 }
 
-// ---------- Table (grid) view ----------
 let view = "cards", tSort = { key: "posted", dir: -1 };
 try { view = localStorage.getItem("jt-view") || "cards"; } catch (e) {}
+
 const COLS = [
   ["posted", "Posted", (j) => jobDay(j)],
   ["score", "Score", (j) => j.score],
   ["title", "Job title", (j) => j.title.toLowerCase()],
   ["company", "Company", (j) => (j.company || "").toLowerCase()],
   ["location", "Location", (j) => (j.location || "").toLowerCase()],
+  ["role", "Role", (j) => (j.role_category || "").toLowerCase()],
   ["source", "Source", (j) => j.source],
   ["status", "Status", (j) => statusOf(j)],
 ];
+
+function statusBadge(j) {
+  const st = (j.status || "uncertain").toLowerCase();
+  if (st === "active") return '<span class="badge b-active" title="Confirmed open by ATS/source">Active</span>';
+  if (st === "expired") return '<span class="badge b-expired" title="Closed or expired">Expired</span>';
+  return '<span class="badge b-uncertain" title="Status unverified by feed/search">Uncertain</span>';
+}
+
 function tableHtml(jobs) {
   const col = COLS.find((c) => c[0] === tSort.key) || COLS[0];
   const rows = [...jobs].sort((a, b) => {
@@ -295,11 +508,12 @@ function tableHtml(jobs) {
   const body = rows.map((j) => {
     const s = statusOf(j), d = jobDay(j), a = ageDays(d);
     return `<tr>
-      <td class="nowrap" title="${esc(d)}">${a === null ? "–" : a === 0 ? "Today" : a === 1 ? "Yesterday" : a + " days ago"}<br><small style="color:var(--muted)">${esc(d)}</small></td>
-      <td><span class="sc" style="background:${color(j.score)}" title="${j.ai ? "AI score" : "Keyword score"}">${j.score}</span></td>
-      <td><a class="tt" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>${j.first_seen === todayStr() ? ' <span class="new">NEW</span>' : ""}</td>
+      <td class="nowrap" title="${esc(d)}">${a === null ? "Unknown" : a === 0 ? "Today" : a === 1 ? "Yesterday" : a + "d ago"}<br><small style="color:var(--muted)">${esc(d)}</small></td>
+      <td><span class="sc" style="background:${color(j.score)}">${j.score}</span><br><small style="color:var(--muted)">${esc(tierOf(j))}</small></td>
+      <td><a class="tt" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>${j.first_seen === todayStr() ? ' <span class="new">NEW</span>' : ""} ${statusBadge(j)}</td>
       <td>${esc(j.company)}</td>
-      <td>${esc(j.location)}</td>
+      <td>${esc(j.location || "—")}</td>
+      <td>${esc(j.role_category || "—")}</td>
       <td><span class="src">${esc(j.source)}</span></td>
       <td><select data-id="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${STATUSES.map((x) => `<option${x === s ? " selected" : ""}>${x}</option>`).join("")}</select></td>
       <td class="nowrap"><button data-letter="${esc(j.id)}">Letter</button> <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">Apply</a></td>
@@ -307,25 +521,74 @@ function tableHtml(jobs) {
   }).join("");
   return `<div class="tablewrap"><table class="grid"><thead><tr>${head}<th class="nosort">Actions</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
+
 const syncView = () => document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
 
+function filteredJobs() {
+  const min = +$("min").value;
+  const q = $("q").value.trim().toLowerCase();
+  const sort = $("sort").value;
+
+  let jobs = jobsForTab(tab).filter((j) => {
+    if (!inTab(j, tab)) return false;
+    if (filters.source && j.source !== filters.source) return false;
+    if (filters.company && j.company !== filters.company) return false;
+    if (filters.location && j.location !== filters.location) return false;
+    if (filters.role && j.role_category !== filters.role) return false;
+    if (filters.tier && tierOf(j) !== filters.tier) return false;
+    if (!matchesExpFilter(j, filters.exp)) return false;
+    if ((tab === "todo" || tab === "all") && j.score < min) return false;
+    if (q) {
+      const hay = `${j.title} ${j.company} ${j.location} ${j.role_category} ${j.summary} ${j.ai_summary} ${(j.required_skills || []).join(" ")}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  jobs.sort(sort === "date"
+    ? (a, b) => jobDay(b).localeCompare(jobDay(a)) || b.score - a.score
+    : (a, b) => b.score - a.score || jobDay(b).localeCompare(jobDay(a)));
+
+  return jobs;
+}
+
 function renderList() {
-  const min = +$("min").value, q = $("q").value.toLowerCase(), sort = $("sort").value;
-  let jobs = jobsForTab(tab).filter((j) => inTab(j, tab) && (!source || j.source === source) && (tab !== "todo" && tab !== "all" ? true : j.score >= min) &&
-    (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)));
-  jobs.sort(sort === "date" ? (a, b) => jobDay(b).localeCompare(jobDay(a)) || b.score - a.score : (a, b) => b.score - a.score || jobDay(b).localeCompare(jobDay(a)));
-  if (!jobs.length) { $("list").innerHTML = `<div class="empty">No jobs here. Try another tab, a different source, or move the Min score slider left.</div>`; return; }
-  if (view === "table") { $("list").innerHTML = tableHtml(jobs); return; }
+  const jobs = filteredJobs();
+  if (!jobs.length) {
+    $("list").innerHTML = `<div class="empty">No matching jobs for current filters. Try clicking <b>Last 14 days</b>, lowering <b>Min score</b>, or clicking <b>Reset filters</b>.</div>`;
+    return;
+  }
+  if (view === "table") {
+    $("list").innerHTML = tableHtml(jobs);
+    return;
+  }
   $("list").innerHTML = jobs.map((j) => {
-    const s = statusOf(j), t = tracker[j.id];
+    const s = statusOf(j), t = tracker[j.id], tier = tierOf(j);
+    const desc = j.ai_summary || j.summary || "";
+    const skills = (j.required_skills || []).slice(0, 6);
     return `<article class="job">
-      <div class="score" style="background:${color(j.score)}" title="${j.ai ? "AI score" : "Keyword score"}">${j.score}</div>
+      <div class="score-col">
+        <div class="score" style="background:${color(j.score)}" title="${j.ai ? "AI + deterministic score" : "Deterministic keyword score"}">${j.score}</div>
+        <div class="tier-lbl">${esc(tier)}</div>
+      </div>
       <div>
         <a class="title" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>
-        <div class="meta"><span class="src">${esc(j.source)}</span>${j.first_seen === todayStr() ? '<span class="new">NEW</span>' : ""}
-          ${esc(j.company)} · ${esc(j.location)}${j.salary ? " · " + esc(j.salary) : ""}${j.posted ? " · " + esc(postedText(j.posted)) : ""}</div>
-        <div class="reason">${j.ai ? "AI: " : ""}${esc(j.reason)}</div>
-        ${j.missing && j.missing.length ? `<div class="missing">Missing: ${esc(j.missing.join(", "))}</div>` : ""}
+        <div class="meta">
+          <span class="src">${esc(j.source)}</span>
+          ${statusBadge(j)}
+          ${j.first_seen === todayStr() ? '<span class="new">NEW</span>' : ""}
+          <strong>${esc(j.company)}</strong>
+          ${j.location ? " · " + esc(j.location) : ""}
+          ${j.role_category ? " · " + esc(j.role_category) : ""}
+          ${j.employment_type ? " · " + esc(j.employment_type) : ""}
+          ${j.experience ? " · " + esc(j.experience) : ""}
+          ${j.salary ? " · " + esc(j.salary) : ""}
+          · ${esc(postedText(j.posted))}
+        </div>
+        ${skills.length ? `<div class="meta" style="margin-top:6px;">${skills.map((sk) => `<span class="skill-tag">${esc(sk)}</span>`).join("")}</div>` : ""}
+        ${desc ? `<div class="desc">${esc(desc.slice(0, 260))}${desc.length > 260 ? "…" : ""}</div>` : ""}
+        <div class="reason">${j.ai ? "AI fit: " : "Match: "}${esc(j.reason)}</div>
+        ${j.missing && j.missing.length ? `<div class="missing">Skill gaps: ${esc(j.missing.join(", "))}</div>` : ""}
         ${t && t.applied ? `<div class="missing" style="color:var(--green)">Applied on ${esc(t.applied)}</div>` : ""}
       </div>
       <div class="actions">
@@ -339,18 +602,27 @@ function renderList() {
   }).join("");
 }
 
-function renderAll() { renderStats(); renderChart(); renderSources(); renderTabs(); renderList(); }
+function renderAll() {
+  renderStats();
+  renderChart();
+  renderBreakdowns();
+  populateDropdowns();
+  renderRuns();
+  renderTabs();
+  renderList();
+}
 
 // ---------- Cover letter dialog ----------
 let current = null;
 function openLetter(id) {
-  const j = data.jobs.find((x) => x.id === id); if (!j) return;
+  const j = data.jobs.find((x) => x.id === id);
+  if (!j) return;
   current = j;
   const e = edits[id] || {};
   $("dTitle").textContent = j.title;
-  $("dWho").textContent = `${j.company} · ${j.location} · ${j.source}`;
+  $("dWho").textContent = `${j.company}${j.location ? " · " + j.location : ""} · ${j.source}`;
   $("dEmail").value = e.email ?? j.recruiter_email ?? "";
-  $("dSubject").value = e.subject ?? (j.cover_subject || `Application for ${j.title} – Sandeep Miriyala`);
+  $("dSubject").value = e.subject ?? (j.cover_subject || `Application for ${j.title} – Ishaan Bhimajiyani`);
   $("dLetter").value = e.letter ?? j.cover_letter ?? "";
   $("dApply").href = j.url;
   updateMail();
@@ -360,15 +632,127 @@ function updateMail() {
   const to = $("dEmail").value.trim();
   $("dMail").href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent($("dSubject").value)}&body=${encodeURIComponent($("dLetter").value)}`;
   $("dMail").style.opacity = to ? 1 : 0.6;
-  $("dMail").title = to ? "Opens your email app with this letter" : "No recruiter email – your email app opens without a recipient";
 }
 ["dEmail", "dSubject", "dLetter"].forEach((id) => $(id).addEventListener("input", () => {
   if (!current) return;
-  edits[current.id] = { email: $("dEmail").value, subject: $("dSubject").value, letter: $("dLetter").value };
-  save(); updateMail();
+  edits[current.id] = { email: $("dEmail").value, subject: $("dSubject").value, letter: $("dLetter").value, at: Date.now() };
+  save();
+  updateMail();
 }));
-$("dCopy").onclick = async () => { try { await navigator.clipboard.writeText($("dLetter").value); toast("Cover letter copied"); } catch (e) { $("dLetter").select(); toast("Select and copy the text"); } };
+$("dCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("dLetter").value); toast("Cover letter copied"); }
+  catch (e) { $("dLetter").select(); toast("Select and copy the text"); }
+};
 $("dClose").onclick = () => { $("dlg").close(); renderList(); };
+
+// ---------- Cross-device GitHub Gist Sync ----------
+function getGistCreds() {
+  try {
+    return {
+      token: localStorage.getItem("jt-gist-token") || "",
+      gistId: localStorage.getItem("jt-gist-id") || "",
+    };
+  } catch { return { token: "", gistId: "" }; }
+}
+function setGistCreds(token, gistId) {
+  try {
+    if (token) localStorage.setItem("jt-gist-token", token.trim()); else localStorage.removeItem("jt-gist-token");
+    if (gistId) localStorage.setItem("jt-gist-id", gistId.trim()); else localStorage.removeItem("jt-gist-id");
+  } catch {}
+}
+function mergeState(remote) {
+  if (!remote || typeof remote !== "object") return;
+  const rTracker = migrateTracker(remote.tracker || {});
+  for (const [id, rv] of Object.entries(rTracker)) {
+    const lv = tracker[id];
+    if (!lv || (rv.ts || 0) >= (lv.ts || 0)) {
+      tracker[id] = rv;
+    }
+  }
+  const rEdits = remote.edits || {};
+  for (const [id, rv] of Object.entries(rEdits)) {
+    const lv = edits[id];
+    if (!lv || (rv.at || 0) >= (lv.at || 0)) {
+      edits[id] = rv;
+    }
+  }
+  save(false);
+}
+async function pullFromGist(silent = false) {
+  const { token, gistId } = getGistCreds();
+  if (!token || !gistId) return;
+  try {
+    const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const gist = await res.json();
+    const file = gist.files && gist.files["job-tracker-state.json"];
+    if (file && file.content) {
+      mergeState(JSON.parse(file.content));
+      renderAll();
+      $("gStatus").textContent = `Synced from Gist (${new Date().toLocaleTimeString()})`;
+      if (!silent) toast("Pulled latest state from Gist");
+    }
+  } catch (e) {
+    $("gStatus").textContent = `Sync error: ${e.message}`;
+    if (!silent) toast("Gist pull failed");
+  }
+}
+async function pushToGist(silent = false) {
+  const { token, gistId } = getGistCreds();
+  if (!token || !gistId) return;
+  try {
+    const payload = JSON.stringify({ tracker, edits, updated_at: new Date().toISOString() }, null, 2);
+    const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ files: { "job-tracker-state.json": { content: payload } } }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    $("gStatus").textContent = `Saved to Gist (${new Date().toLocaleTimeString()})`;
+    if (!silent) toast("Synced to private Gist");
+  } catch (e) {
+    $("gStatus").textContent = `Sync error: ${e.message}`;
+    if (!silent) toast("Gist push failed");
+  }
+}
+$("syncBtn").onclick = () => {
+  const c = getGistCreds();
+  $("gToken").value = c.token;
+  $("gId").value = c.gistId;
+  $("gStatus").textContent = c.token && c.gistId ? `Connected to Gist ${c.gistId}` : "Not connected";
+  $("syncDlg").showModal();
+};
+$("gCreate").onclick = async () => {
+  const token = $("gToken").value.trim();
+  if (!token) { toast("Enter a GitHub token with gist scope first"); return; }
+  try {
+    const payload = JSON.stringify({ tracker, edits, updated_at: new Date().toISOString() }, null, 2);
+    const res = await fetch("https://api.github.com/gists", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+      body: JSON.stringify({ description: "VLSI Job Tracker State", public: false, files: { "job-tracker-state.json": { content: payload } } }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const g = await res.json();
+    $("gId").value = g.id;
+    setGistCreds(token, g.id);
+    $("gStatus").textContent = `Created & synced private Gist: ${g.id}`;
+    toast("Private Gist created");
+  } catch (e) {
+    $("gStatus").textContent = `Create failed: ${e.message}`;
+    toast("Could not create Gist");
+  }
+};
+$("gPull").onclick = async () => { setGistCreds($("gToken").value, $("gId").value); await pullFromGist(false); };
+$("gPush").onclick = async () => { setGistCreds($("gToken").value, $("gId").value); await pushToGist(false); };
+$("gDisconnect").onclick = () => { setGistCreds("", ""); $("gToken").value = ""; $("gId").value = ""; $("gStatus").textContent = "Disconnected"; toast("Gist sync disconnected"); };
+$("gClose").onclick = () => $("syncDlg").close();
 
 // ---------- Events ----------
 $("jobDate").max = todayStr();
@@ -378,43 +762,59 @@ const syncDateBtn = () => {
   $("today").classList.toggle("on", selectedDate === todayStr());
 };
 syncDateBtn();
+
 $("today").addEventListener("click", () => {
   selectedDate = todayStr();
   $("jobDate").value = selectedDate;
-  source = "";
-  syncDateBtn();
-  renderAll();
-});
-// Min score: type a number or drag the slider; remembered on this device
-const setMin = (v, store) => {
-  v = Math.max(0, Math.min(100, Math.round(+v || 0)));
-  $("min").value = v; $("minv").value = v;
-  if (store) { try { localStorage.setItem("jt-min", v); } catch (e) {} }
-  renderList();
-};
-$("min").addEventListener("input", () => setMin($("min").value, true));
-$("minv").addEventListener("change", () => setMin($("minv").value, true));
-$("minv").addEventListener("keyup", (e) => { if (e.key === "Enter") setMin($("minv").value, true); });
-$("jobDate").addEventListener("change", () => {
-  selectedDate = $("jobDate").value;
-  source = "";
   syncDateBtn();
   renderAll();
 });
 $("allDates").addEventListener("click", () => {
   selectedDate = "";
   $("jobDate").value = "";
-  source = "";
   syncDateBtn();
   renderAll();
 });
+$("jobDate").addEventListener("change", () => {
+  selectedDate = $("jobDate").value;
+  syncDateBtn();
+  renderAll();
+});
+
+const setMin = (v, store) => {
+  v = Math.max(0, Math.min(100, Math.round(+v || 0)));
+  $("min").value = v;
+  $("minv").value = v;
+  if (store) { try { localStorage.setItem("jt-min", v); } catch (e) {} }
+  renderList();
+};
+$("min").addEventListener("input", () => setMin($("min").value, true));
+$("minv").addEventListener("change", () => setMin($("minv").value, true));
+$("minv").addEventListener("keyup", (e) => { if (e.key === "Enter") setMin($("minv").value, true); });
+
+$("fCompany").addEventListener("change", () => { filters.company = $("fCompany").value; renderAll(); });
+$("fLocation").addEventListener("change", () => { filters.location = $("fLocation").value; renderAll(); });
+$("fSource").addEventListener("change", () => { filters.source = $("fSource").value; renderAll(); });
+$("fRole").addEventListener("change", () => { filters.role = $("fRole").value; renderAll(); });
+$("fExp").addEventListener("change", () => { filters.exp = $("fExp").value; renderList(); });
+$("fTier").addEventListener("change", () => { filters.tier = $("fTier").value; renderAll(); });
+$("clearFilters").addEventListener("click", () => {
+  filters = { source: "", company: "", location: "", role: "", exp: "", tier: "" };
+  $("q").value = "";
+  selectedDate = "";
+  $("jobDate").value = "";
+  syncDateBtn();
+  setMin(data.dashboard_min_score ?? 40, false);
+  renderAll();
+});
+
 document.addEventListener("click", (e) => {
-  const st = e.target.closest("[data-tab]"); if (st) {
+  const st = e.target.closest("[data-tab]");
+  if (st) {
     if (st.dataset.tab === "today") {
       selectedDate = todayStr();
       $("jobDate").value = selectedDate;
       tab = "all";
-      source = "";
       syncDateBtn();
       renderAll();
     } else {
@@ -424,36 +824,68 @@ document.addEventListener("click", (e) => {
     }
     window.scrollTo({ top: $("tabs").offsetTop - 10, behavior: "smooth" });
   }
-  const ch = e.target.closest("[data-src]"); if (ch) { source = ch.dataset.src; renderSources(); renderList(); }
-  const lt = e.target.closest("[data-letter]"); if (lt) openLetter(lt.dataset.letter);
-  const vw = e.target.closest("[data-view]"); if (vw) { view = vw.dataset.view; try { localStorage.setItem("jt-view", view); } catch (err) {} syncView(); renderList(); }
-  const th = e.target.closest("[data-sortcol]"); if (th) {
+  const fSrc = e.target.closest("[data-filter-src]");
+  if (fSrc) { filters.source = fSrc.dataset.filterSrc; renderAll(); }
+  const fComp = e.target.closest("[data-filter-comp]");
+  if (fComp) { filters.company = fComp.dataset.filterComp; renderAll(); }
+  const fLoc = e.target.closest("[data-filter-loc]");
+  if (fLoc) { filters.location = fLoc.dataset.filterLoc; renderAll(); }
+  const fRole = e.target.closest("[data-filter-role]");
+  if (fRole) { filters.role = fRole.dataset.filterRole; renderAll(); }
+  const fTier = e.target.closest("[data-filter-tier]");
+  if (fTier) { filters.tier = fTier.dataset.filterTier; renderAll(); }
+
+  const lt = e.target.closest("[data-letter]");
+  if (lt) openLetter(lt.dataset.letter);
+  const vw = e.target.closest("[data-view]");
+  if (vw) {
+    view = vw.dataset.view;
+    try { localStorage.setItem("jt-view", view); } catch (err) {}
+    syncView();
+    renderList();
+  }
+  const th = e.target.closest("[data-sortcol]");
+  if (th) {
     const k = th.dataset.sortcol;
     tSort = tSort.key === k ? { key: k, dir: -tSort.dir } : { key: k, dir: k === "posted" || k === "score" ? -1 : 1 };
     renderList();
   }
 });
 syncView();
+
 $("list").addEventListener("change", (e) => {
   if (e.target.tagName !== "SELECT") return;
   const id = e.target.dataset.id, s = e.target.value, prev = tracker[id] || {};
-  tracker[id] = { s, at: todayStr(), applied: prev.applied || (["Applied", "Interview", "Offer"].includes(s) ? todayStr() : undefined) };
+  tracker[id] = {
+    s,
+    at: todayStr(),
+    ts: Date.now(),
+    applied: prev.applied || (["Applied", "Interview", "Offer"].includes(s) ? todayStr() : undefined),
+  };
   if (s === "New") delete tracker[id];
-  save(); renderAll(); toast(`Marked as ${s}`);
+  save();
+  renderAll();
+  toast(`Marked as ${s}`);
 });
+
 ["q", "sort"].forEach((id) => $(id).addEventListener("input", renderList));
 
 $("export").onclick = () => {
-  const blob = new Blob([JSON.stringify({ tracker, edits, exported: new Date().toISOString() }, null, 1)], { type: "application/json" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `job-tracker-backup-${todayStr()}.json`; a.click();
+  const blob = new Blob([JSON.stringify({ tracker, edits, exported: new Date().toISOString() }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `vlsi-job-tracker-backup-${todayStr()}.json`;
+  a.click();
 };
 $("import").onclick = () => $("importFile").click();
 $("importFile").onchange = async (e) => {
   try {
     const d = JSON.parse(await e.target.files[0].text());
-    tracker = { ...tracker, ...(d.tracker || {}) }; edits = { ...edits, ...(d.edits || {}) };
-    save(); renderAll(); toast("Statuses restored");
-  } catch (err) { toast("That file is not a valid backup"); }
+    mergeState(d);
+    save();
+    renderAll();
+    toast("Tracker backup restored");
+  } catch (err) { toast("Invalid backup file"); }
 };
 
 // ---------- PWA ----------
@@ -467,17 +899,17 @@ if ("serviceWorker" in navigator) addEventListener("load", () => navigator.servi
 // ---------- Load ----------
 fetch("jobs.json", { cache: "no-store" })
   .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
-  .then((d) => {
+  .then(async (d) => {
     data = d;
-    // Show only jobs posted in the last N days (default 7). Jobs with no posting date are kept.
-    const maxAge = d.max_post_age_days || 10;
+    const maxAge = d.max_post_age_days || 14;
     $("jobDate").min = new Date(Date.now() - maxAge * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     $("allDates").textContent = `Last ${maxAge} days`;
     $("allDates").title = `Show every job posted in the last ${maxAge} days`;
     let savedMin = null;
     try { savedMin = localStorage.getItem("jt-min"); } catch (e) {}
     const startMin = savedMin !== null ? +savedMin : (d.dashboard_min_score ?? 40);
-    $("min").value = startMin; $("minv").value = startMin;
+    $("min").value = startMin;
+    $("minv").value = startMin;
     data.jobs = (Array.isArray(d.jobs) ? d.jobs : [])
       .filter((j) => {
         if (!j || !safeJobUrl(j.url)) return false;
@@ -486,10 +918,14 @@ fetch("jobs.json", { cache: "no-store" })
       })
       .map((j) => ({ ...j, url: safeJobUrl(j.url) }));
     const upd = d.updated_at ? new Date(d.updated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "–";
-    $("sub").textContent = `Updated ${upd} IST · auto-updates at ${(d.next_runs_ist || []).join(", ")} · ${d.ai_enabled ? "AI scoring + cover letters on" : "add GROQ_API_KEY for AI"}`;
+    $("sub").textContent = `Updated ${upd} IST · auto-updates at ${(d.next_runs_ist || []).join(", ")} · AI: ${d.ai_provider || (d.ai_enabled ? "On" : "Off")}`;
     renderAll();
+    await pullFromGist(true);
   })
-  .catch(() => { $("list").innerHTML = '<div class="empty">No job data yet. In GitHub: Actions → “Job Agent” → Run workflow.</div>'; renderAll(); });
+  .catch(() => {
+    $("list").innerHTML = '<div class="empty">No job data yet. Run the <b>Job Agent</b> workflow in GitHub Actions or run the agent locally.</div>';
+    renderAll();
+  });
 </script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 name = "job-agent"
 version = "1.0.0"
 edition = "2021"
-description = "Finds .NET + Agentic AI jobs with Groq web search, scores them and writes cover letters"
+description = "Multi-source VLSI and semiconductor job discovery agent, scorer, and tracker"
 
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

@@ -1,136 +1,165 @@
-# Job Tracker – Rust Job Agent + Dashboard (PWA)
+# VLSI & Semiconductor Job Finder – Rust Agent + Dashboard (PWA)
 
-> © 2026 Sandeep Miriyala. Licensed under [Creative Commons Attribution-NonCommercial 4.0 International](LICENSE). Commercial use requires separate permission.
+An automated, multi-source job discovery, scoring, and application tracking platform tailored for an Indian ECE graduate seeking entry-level opportunities in **RTL Design, ASIC Design, Design Verification, Physical Design, FPGA Design & Verification, and Semiconductor Engineering**.
 
-Four times a day (around 10 AM, 1 PM, 4 PM and 8 PM IST) a GitHub Action runs a **Rust** agent that:
-
-1. Uses **Groq web search** to find publicly indexed job listings on **LinkedIn, Naukri, Indeed, Foundit, Instahyre, Glassdoor, Hirist**, remote job sites and company career pages. It does not call job-board APIs or fetch job-board pages directly.
-2. Removes duplicates, irrelevant and old postings (older than 10 days), and keeps history from earlier runs.
-3. Scores every new job against your profile (keywords + Groq AI) with a reason and missing skills.
-4. Writes a **cover letter / application email** for the best new jobs (score 60+), and picks up a **recruiter email** when the posting shows one.
-5. Publishes your dashboard to GitHub Pages.
-
-The dashboard tracks **Not applied, Applied, Applied today, Interviews, Offers, Rejected**, shows applications per day, jobs by source, and opens each cover letter ready to copy or send from your email app. It installs as an app (PWA) and works offline.
-
-You apply yourself – the agent never logs in to any site or applies for you.
-
-## Personal, educational, non-commercial project
-
-This is an independent personal project created for learning and experimentation. It is developed outside my working hours and is not created for, on behalf of, or at the direction of my employer. It is not affiliated with or endorsed by my employer, and it is not intended to interfere with my employment or work responsibilities.
-
-At present, I do not use this project to sell products or services, charge for access, or otherwise earn revenue. The project is licensed under CC BY-NC 4.0; commercial use of material covered by that license requires separate permission from its rights holder. This is a statement of the project's current purpose and licensing intent, not a guarantee about how any law, employment agreement, or workplace policy applies.
-
-I intend to use personal resources only and keep employer-owned code, equipment, accounts, credentials, confidential information, and other proprietary materials out of this project. Personal-time development or a non-commercial purpose does not by itself determine ownership or resolve contractual obligations. Review applicable employment/IP agreements and workplace policies; seek qualified legal advice if uncertain. The license applies only to material I have the right to license; it does not grant rights to job listings, third-party content, trademarks, or dependencies. This project is source-available under a non-commercial license, not an OSI-approved open-source license.
-
-See [Project Purpose, License, and Use](docs/project-purpose-and-use.md) for additional context on job listing sources, privacy, scheduled workflows, and limitations.
+You apply yourself — the agent never logs in to job portals, never bypasses CAPTCHAs/authentication, and never submits applications automatically.
 
 ---
 
-## Setup (one key only)
+## Architecture Overview
 
-1. **Groq key (free):** https://console.groq.com → API Keys → Create API Key.
-2. **Repo secret:** Settings → Secrets and variables → Actions → New repository secret → Name `GROQ_API_KEY`.
-3. **Pages:** Settings → Pages → Source: **GitHub Actions**. The repo must be **Public**.
-4. **First run:** Actions → **Job Agent** → Run workflow (first run ~3–5 min while Rust compiles; later runs are faster thanks to caching).
-5. Open `https://sandeep-miriyala.github.io/job-finder/` → **Install app** (Android/desktop) or Share → Add to Home Screen (iPhone).
+```
+profile.json + GitHub Secrets (optional)
+                 │
+                 ▼
+      ┌────────────────────┐
+      │   Rust Job Agent   │  (agent/src/)
+      └─────────┬──────────┘
+                │
+   1. Independent Multi-Source Discovery (sources/)
+      ├── Official ATS Public APIs (Greenhouse, Lever, Ashby, SmartRecruiters, Workday)
+      ├── Google Alerts & Public RSS/Atom Feeds
+      ├── Official Company Career Pages (JSON-LD JobPosting & structured links)
+      ├── Free Public Job APIs (Remotive, Himalayas, Arbeitnow)
+      ├── Optional Free-Tier Keyed APIs (Adzuna India, Jooble India)
+      └── Optional AI Web Search (Groq / OpenAI-compatible)
+                │
+   2. Normalization & Honest Validation (normalize.rs, validation.rs)
+      ├── Canonical URL deduplication (strips tracking params)
+      ├── Date parsing (ISO, RFC2822/3339, DD/MM/YYYY, relative dates)
+      ├── Active / Uncertain / Expired status tracking
+      └── India & compatible-remote location filtering
+                │
+   3. Deterministic Weighted Scoring (scoring.rs)
+      └── Role (30) + Skills (30) + Experience (15) + Location (15) + Domain (10)
+                │
+   4. Optional AI Enrichment (ai.rs)
+      └── Summary, AI fit score, skill gaps, cover letter (falls back cleanly on 429/missing key)
+                │
+                ▼
+         site/jobs.json ──► Static PWA Dashboard (site/index.html) ──► GitHub Pages
+                                  └── Cross-device tracker via Backup/Restore or Private GitHub Gist
+```
 
-## Project structure
+### Module Structure
 
-| Path | What it is |
+| Path | Purpose |
 |---|---|
-| `agent/src/main.rs` | The Rust agent (search, scoring, cover letters, history) |
-| `agent/Cargo.toml` | Rust dependencies |
-| `profile.json` | **Your settings** – name, email, summary, search lines, skills, limits. `phone` is optional; leave it out to keep your number off the public dashboard |
-| `.github/workflows/fork-report.yml` | Daily email listing who forked or starred the repo (needs `GMAIL_USER` and `GMAIL_APP_PASSWORD` secrets) |
-| `site/index.html` | Dashboard (tracker, charts, cover letters) |
-| `site/sw.js`, `site/manifest.webmanifest`, `site/icons/` | PWA (install + offline) |
-| `.github/workflows/job-agent.yml` | Hourly check → runs the agent once per time slot, then deploys |
-| `.github/workflows/quality.yml` | Formatting, tests, Clippy and dependency security audit |
+| `agent/src/main.rs` | Pipeline orchestration, DB merge/prune, diagnostics |
+| `agent/src/models.rs` | Config, Job, RunLog, and SourceRunStats schemas |
+| `agent/src/normalize.rs` | URL canonicalization, HTML/entity decoding, date & experience parsing |
+| `agent/src/validation.rs` | Junk/search-page rejection, closed-listing & location validation |
+| `agent/src/scoring.rs` | Case-insensitive weighted scoring (Strong / Possible / Weak) |
+| `agent/src/ai.rs` | Optional OpenAI-compatible AI client (Groq by default) with quota fallback |
+| `agent/src/sources/` | Modular source connectors (`ats.rs`, `rss.rs`, `public_apis.rs`, `career_html.rs`, `groq_search.rs`) |
+| `profile.json` | Candidate profile, target companies/boards, scoring weights, and AI settings |
+| `site/index.html` | Interactive dashboard (filters, breakdowns, run diagnostics, Gist sync, PWA) |
+| `.github/workflows/job-agent.yml` | Scheduled + manual discovery and GitHub Pages deployment |
+| `.github/workflows/quality.yml` | `cargo fmt`, `cargo test --locked`, `cargo clippy`, and `cargo audit` |
 
-## Change what it searches for
-Edit `profile.json` → `searches`. Each run uses `searches_per_run` lines (default 2) and moves on to the next lines in the following run, so all 16 lines are covered every 2 days while staying inside Groq's free daily tokens. Write them like Google searches, e.g. `site:naukri.com .NET technical lead Hyderabad`.
+---
 
-## How the schedule works
-GitHub often runs cron jobs late or skips them. So the workflow checks **every hour from 10:11 AM to 11:11 PM IST**. Each check reads the run log in your live `jobs.json` and runs the agent only if the current slot hasn't run yet today:
+## Supported Job Sources
 
-| Slot | IST window |
-|---|---|
-| 0 | 10:00 AM – 12:59 PM |
-| 1 | 1:00 PM – 3:59 PM |
-| 2 | 4:00 PM – 7:59 PM |
-| 3 | 8:00 PM – 11:59 PM |
+Each source runs **independently** — if one board, feed, or API fails or rate-limits, the remaining sources still complete normally.
 
-If GitHub drops one trigger, the next hour catches up. A skipped check takes a few seconds. **Run workflow** always runs, and counts as that slot's run.
+### Free Sources (Zero API Keys Required)
 
-## Where jobs come from
-- **Job portals** (Groq web search): LinkedIn Jobs, Naukri, Foundit (Monster India), Indeed, Shine, TimesJobs, Instahyre, Glassdoor, Hirist, iimjobs, Cutshort and company career pages.
-- **HR / recruiter hiring posts on LinkedIn**: searches like `site:linkedin.com/posts #hiring .NET lead Hyderabad`, with hashtags #hiring, #hiringnow, #immediatejoiners, #jobopening, #dotnetjobs, #genaijobs. The recruiter's email is picked up when the post shows one.
-- **Google Alerts** (free, uses no AI tokens), see below.
-- **Remote job sites** (open to India): Wellfound, Turing, Uplers, Arc.dev, We Work Remotely, Himalayas and RemoteOK. These are found through public web search only; one is searched each day in the 8 PM run, as a third search. Any search line containing `remote` (and not `linkedin`) goes into this group.
+| Source | Type | Status Guarantee | Notes |
+|---|---|---|---|
+| **Greenhouse Boards API** | Official Public JSON API | Confirmed Active | Fetches live boards configured in `greenhouse_boards`; marks closed postings as `expired` |
+| **Lever Postings API** | Official Public JSON API | Confirmed Active | Fetches live boards configured in `lever_boards` |
+| **Ashby Job Board API** | Official Public JSON API | Confirmed Active | Fetches live boards configured in `ashby_boards` |
+| **SmartRecruiters API** | Official Public JSON API | Confirmed Active | Fetches live boards configured in `smartrecruiters_boards` |
+| **Workday Career Portals** | Public CXS JSON Endpoint | Confirmed Active | Queries configured `workday_boards` (e.g., AMD, NVIDIA, Qualcomm, Cadence, Synopsys, Micron, Intel, Cisco) |
+| **Google Alerts RSS** | Public Atom/RSS Feed | Uncertain | Add HTTPS `www.google.com/alerts/feeds/...` URLs to `alert_feeds` |
+| **Public RSS / Atom Feeds** | Public RSS/Atom Feed | Uncertain | Add HTTPS job feed URLs to `rss_feeds` |
+| **Official Career Pages** | Public HTML (`JobPosting` JSON-LD / links) | Active / Uncertain | Polite GET for `career_pages` (MosChip, Tessolve, eInfochips, Vicharak, Suchi Semicon, Kaynes, CGSemi); skips anti-bot challenges |
+| **Remotive / Himalayas / Arbeitnow** | Free Public JSON APIs | Active | Filtered for India-compatible remote hardware/FPGA/embedded roles |
 
-**Every run includes a LinkedIn search** (LinkedIn Jobs or HR hiring posts) plus one other portal. Lines containing `linkedin` take turns on their own, and the other portals take turns separately.
+### Sources Requiring Free-Tier API Keys (Optional)
 
-**Why LinkedIn shows fewer jobs than Instahyre or Glassdoor:** LinkedIn hides most job pages from search engines unless you're logged in, so AI web search sees only some of them. The agent doesn't log in to LinkedIn or scrape it (that's against LinkedIn's terms and gets blocked). To get more LinkedIn jobs, add Google Alerts for LinkedIn (see below). They're free and use no AI tokens.
+| Source | Required Secrets | Notes |
+|---|---|---|
+| **Adzuna India (`in`)** | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Official India job search API ([developer.adzuna.com](https://developer.adzuna.com)). Skipped cleanly if unset. |
+| **Jooble India** | `JOOBLE_API_KEY` | Official job aggregator API ([jooble.org/api/about](https://jooble.org/api/about)). Skipped cleanly if unset. |
+| **Groq / AI Enrichment & Search** | `GROQ_API_KEY` (or `AI_API_KEY` + `AI_BASE_URL`) | Optional AI summarization, fit scoring, skill gaps, cover letters, and optional web search. **Never required** — deterministic scoring and all non-AI sources work with zero AI keys. |
 
-LinkedIn **groups** and the logged-in **hashtag feed** need a LinkedIn login, so no tool can read them automatically. Public hiring posts that search engines index are found through the searches above.
+---
 
-### Add Google Alerts (recommended)
-1. Go to https://www.google.com/alerts and type a search, e.g. `".NET" "technical lead" hiring Hyderabad`.
-2. **Show options** → How often: *As-it-happens* · Sources: *Automatic* · Region: *India* · **Deliver to: RSS feed** → **Create alert**.
-3. Click the RSS icon next to the alert and copy its address.
-4. Paste it into `profile.json`:
-   ```json
-   "alert_feeds": [
-     "https://www.google.com/alerts/feeds/1234567890/9876543210"
-   ],
+## API Keys & GitHub Secrets Setup
+
+All secrets are **optional**. The agent discovers, validates, scores, and publishes jobs even with zero secrets configured.
+
+In your GitHub repository: **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Required? | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` | Optional | Free Groq key ([console.groq.com](https://console.groq.com)) for AI scoring, summaries, cover letters, and optional web search |
+| `AI_API_KEY` | Optional | Overrides `GROQ_API_KEY` if using another OpenAI-compatible AI provider |
+| `AI_BASE_URL` | Optional | Custom OpenAI-compatible base URL (e.g., OpenRouter or Gemini OpenAI endpoint) |
+| `ADZUNA_APP_ID` & `ADZUNA_APP_KEY` | Optional | Free-tier Adzuna India API credentials |
+| `JOOBLE_API_KEY` | Optional | Free-tier Jooble API key |
+
+> **Security:** Never commit API keys into `profile.json`, `site/`, or workflow YAML files.
+
+---
+
+## Local Execution Instructions
+
+1. Validate `profile.json`:
+   ```bash
+   python -m json.tool profile.json > /dev/null
    ```
-Add up to 10 alerts. Good ones:
-- For safety, the agent accepts only HTTPS Google Alerts feed URLs (`www.google.com/alerts/feeds/`) and does not follow redirects.
-- `site:linkedin.com/jobs ".NET" lead Hyderabad` (LinkedIn job pages)
-- `site:linkedin.com/posts hiring ".NET" Hyderabad` (HR hiring posts)
-- `#hiring ".NET" Hyderabad`
-- `"GenAI engineer" hiring India`
-- `"LangChain" jobs Hyderabad`
-
-(Google Jobs, the job box in Google search, has no free feed, so Google Alerts is the free way to get Google results.)
-
-## Only relevant jobs
-`require_skill_match: true` drops any job whose title and summary mention none of your `core_skills` or `ai_skills`. This removes results like building architects, interior designers, sales and writing jobs. Set it to `false` to keep everything.
-
-## Only recent jobs
-- `max_post_age_days` (default **10**) in `profile.json`: jobs posted earlier are dropped, both new ones and ones already on the dashboard. "3 days ago" style dates are turned into real dates.
-- `keep_days` (default **10**): jobs are removed 10 days after they were first found. Your Applied / Interview counts stay, because they're saved in your browser.
-- Dates like `2026-12-04`, `4 Dec 2026`, `Dec 4, 2026`, `04/12/2026` and `3 days ago` are all understood.
-- Jobs with no posting date are kept, because their age can't be checked.
-
-## Dashboard filters
-- The dashboard opens on **Today**. Pick another date with **Posted on** (up to 10 days back), or click **Last 10 days** to see everything.
-- The date filter applies to **To apply** and **All**. The Shortlisted, Applied, Interview, Offer and Rejected tabs always show every job.
-- **Min score:** type a number or drag the slider. Your choice is remembered on that device. The starting value is `dashboard_min_score` in `profile.json`.
-- **Sort:** *Newest posted* (default) or *Best match*.
-- **Cards / Table:** the table view is a sortable grid. Click any column header (Posted, Score, Job title, Company, Location, Source, Status) to sort; click again to reverse.
-- Clicking the **Posted today** card jumps to today's jobs.
-
-## Tracker data
-- Your statuses (Applied, Interview…) and edited letters are saved in the browser on each device.
-- Use **Backup** to download them and **Restore** on another device.
-
-## Privacy
-- Your dashboard and its `jobs.json` are **public web pages**, and they include the cover letters.
-- `profile.json` is committed to this repository. In a public repository, its name, email and search preferences are public too; remove anything you do not want published.
-- The agent sends the profile summary and job details to Groq for scoring. Cover-letter requests also include the candidate name and contact details configured in `profile.json`. Keep `GROQ_API_KEY` in GitHub Actions secrets, never in the profile.
-- Leave `phone` out of `profile.json` (the default). Cover letters then end with your name and email only. Each run also removes any phone number found in saved cover letters.
-- Add your phone number by hand when you send an application.
-
-## Good to know
-- One day uses about 8 web searches. When `gpt-oss-120b` reaches its daily limit the agent switches to `gpt-oss-20b`; scoring and letters run on Qwen to save search tokens. If every model hits a limit, the run continues with keyword scores.
-- AI web search can occasionally return an old or filled posting. Check the original job page before applying.
-- Recruiter emails appear only when the posting itself shows one – the agent never guesses emails.
-- GitHub pauses schedules after 60 days with no commits. You'll get an email; re-enable it in the Actions tab, or push any small change.
-- `experience_years` can be a decimal, e.g. `14.5`.
-
-
-Icons: YuktAI brand mark.
+2. Run formatting, checks, and tests (includes local mocked HTTP integration tests that consume zero API quotas):
+   ```bash
+   cargo fmt --manifest-path agent/Cargo.toml -- --check
+   cargo check --manifest-path agent/Cargo.toml
+   cargo test --locked --manifest-path agent/Cargo.toml
+   ```
+3. Build release binary:
+   ```bash
+   cargo build --release --locked --manifest-path agent/Cargo.toml
+   ```
+4. Run the agent locally (with or without `GROQ_API_KEY`):
+   ```bash
+   ./agent/target/release/job-agent
+   ```
+   Output is written to `site/jobs.json` (override with `OUT_PATH` and `PROFILE_PATH`).
+5. Preview the dashboard locally:
+   ```bash
+   python -m http.server 8080 --directory site
+   ```
+   Open `http://localhost:8080`.
 
 ---
-© 2026 Sandeep Miriyala · [CC BY-NC 4.0](LICENSE)
+
+## GitHub Actions & Dashboard Deployment
+
+1. Make sure the repository is **Public** (or GitHub Pro for private Pages).
+2. Go to **Settings → Pages → Source: GitHub Actions**.
+3. Run **Actions → Job Agent → Run workflow** for the initial build and deploy.
+4. The workflow runs automatically across 4 IST time slots (10 AM, 1 PM, 4 PM, 8 PM IST) via hourly checks (`41 4-17 * * *` UTC) and preserves previous jobs from the live `PAGES_URL/jobs.json`.
+
+### Cross-Device Application Tracking
+
+- **Backup / Restore:** Export/import your `Saved`, `Applied`, `Interview`, `Offer`, `Rejected` statuses and edited cover letters as JSON.
+- **Cloud Sync (Private GitHub Gist):** Click **Cloud Sync** in the dashboard header and enter a GitHub Personal Access Token (`gist` scope only). The token stays strictly in your browser's local storage and syncs `job-tracker-state.json` to a private Gist across all your browsers and devices.
+
+---
+
+## How to Add Another Job Source
+
+1. Add configuration fields (e.g., board list or feed URL) to `Profile` in `agent/src/models.rs` and `profile.json`.
+2. Create a fetch function returning `SourceOutcome` in `agent/src/sources/` (or extend `ats.rs` / `public_apis.rs`).
+3. Register the source call in `collect_all_sources()` inside `agent/src/sources/mod.rs`.
+4. Add unit + mocked HTTP tests in `agent/src/tests.rs`.
+
+---
+
+## Known Limitations
+
+- **Client-side JS career portals:** Some Indian semiconductor company websites render openings dynamically via client-side JavaScript or third-party widgets without publishing JSON-LD or a public API. For those companies, add a **Google Alert RSS feed** (`site:company.com/careers` or `"Company" "RTL Design" India`) in `profile.json` → `alert_feeds`.
+- **Workday tenant changes:** Companies occasionally rename or restructure Workday career site slugs (`host`, `tenant`, `site`). When a Workday board changes or blocks requests, it is logged as `unavailable` in the Latest Discovery Runs panel without affecting other sources.
+- **No scraping behind logins:** LinkedIn Jobs/Posts require authentication for complete listings; only publicly indexed results (via Google Alerts RSS or optional AI search) are visible.
+- **Public dashboard:** `site/jobs.json` and `profile.json` are public on GitHub Pages. Keep phone numbers out of `profile.json` (`phone` is scrubbed automatically from AI cover letters when empty).
