@@ -342,11 +342,11 @@ pub fn validate_listing_without_date(job: &mut Job) -> ValidationResult {
     if !safe_http_url(&job.url) {
         return ValidationResult::InvalidUrl;
     }
-    if looks_like_search_listing_page(&job.url) {
-        return ValidationResult::SearchOrGenericPage;
-    }
     if is_junk_title(&job.title) {
         return ValidationResult::InvalidTitle;
+    }
+    if looks_like_search_listing_page(&job.url) {
+        return ValidationResult::SearchOrGenericPage;
     }
     if detect_non_job_post(&job.title, &job.summary, &job.url).is_some() {
         return ValidationResult::NonJobPost;
@@ -372,6 +372,7 @@ pub fn validate_listing_without_date(job: &mut Job) -> ValidationResult {
     ValidationResult::Valid
 }
 
+#[cfg(test)]
 pub fn validate_job(job: &mut Job, today: NaiveDate, max_post_age_days: i64) -> ValidationResult {
     let base = validate_listing_without_date(job);
     if base != ValidationResult::Valid {

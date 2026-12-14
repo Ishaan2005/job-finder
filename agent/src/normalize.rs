@@ -261,7 +261,7 @@ pub fn dedup_company_req_key(company: &str, req_id: &str) -> Option<String> {
 
 pub fn is_official_job_url(url: &str) -> bool {
     let u = url.to_lowercase();
-    if u.contains("linkedin.com")
+    !(u.contains("linkedin.com")
         || u.contains("naukri.")
         || u.contains("indeed.")
         || u.contains("foundit.")
@@ -269,11 +269,7 @@ pub fn is_official_job_url(url: &str) -> bool {
         || u.contains("hirist.")
         || u.contains("adzuna.")
         || u.contains("jooble.")
-        || u.contains("google.com")
-    {
-        return false;
-    }
-    true
+        || u.contains("google.com"))
 }
 
 pub fn source_priority(source: &str, url: &str) -> u8 {

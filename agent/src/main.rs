@@ -251,12 +251,10 @@ fn merge_duplicate_job(
             &incoming.source,
             &existing.source,
         );
-        if existing.apply_url.is_empty() && !incoming.apply_url.is_empty() {
-            existing.apply_url = incoming.apply_url.clone();
-        } else if !existing.apply_url.is_empty()
-            && !is_official_job_url(&existing.apply_url)
-            && !incoming.apply_url.is_empty()
-            && is_official_job_url(&incoming.apply_url)
+        if !incoming.apply_url.is_empty()
+            && (existing.apply_url.is_empty()
+                || (!is_official_job_url(&existing.apply_url)
+                    && is_official_job_url(&incoming.apply_url)))
         {
             existing.apply_url = incoming.apply_url.clone();
         }

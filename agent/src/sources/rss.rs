@@ -19,6 +19,10 @@ pub fn parse_rss_atom(xml: &str, is_google_alert: bool) -> Vec<JobCandidate> {
     let mut out = Vec::new();
     let item_re = Regex::new(r"(?s)<(item|entry)\b.*?</(item|entry)>").unwrap();
     let href_re = Regex::new(r#"<link[^>]*href="([^"]+)""#).unwrap();
+    let apply_url_re = Regex::new(
+        r#"https://[^\s"'<>]*(?:greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|smartrecruiters\.com|careers\.[^\s"'<>/]+)[^\s"'<>]*"#,
+    )
+    .unwrap();
 
     for m in item_re.find_iter(xml) {
         let block = m.as_str();
@@ -76,13 +80,14 @@ pub fn parse_rss_atom(xml: &str, is_google_alert: bool) -> Vec<JobCandidate> {
             };
         }
 
-        let apply_url = Regex::new(
-            r#"https://[^\s"'<>]*(?:greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|smartrecruiters\.com|careers\.[^\s"'<>/]+)[^\s"'<>]*"#,
-        )
-        .unwrap()
-        .find(&raw_desc)
-        .map(|m| m.as_str().trim_end_matches(['.', ',', ')', ';']).to_string())
-        .unwrap_or_default();
+        let apply_url = apply_url_re
+            .find(&raw_desc)
+            .map(|m| {
+                m.as_str()
+                    .trim_end_matches(['.', ',', ')', ';'])
+                    .to_string()
+            })
+            .unwrap_or_default();
 
         out.push(JobCandidate {
             title,
