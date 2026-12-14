@@ -1,7 +1,11 @@
 use crate::ai::read_limited_body;
 use crate::models::{CareerPageSource, JobCandidate, JobStatus, MAX_HTML_BYTES};
-use crate::normalize::{decode_html_entities, is_safe_https_url, strip_html};
+use crate::normalize::{
+    canonicalize_url, decode_html_entities, is_safe_https_url, parse_date_to_ist, strip_html,
+};
 use crate::sources::SourceOutcome;
+use chrono::Utc;
+use chrono_tz::Asia::Kolkata;
 use regex::Regex;
 use serde_json::Value;
 use std::time::Duration as StdDuration;
@@ -35,6 +39,11 @@ fn extract_jsonld_jobs(html: &str, default_company: &str, page_url: &str) -> Vec
             if !ty.eq_ignore_ascii_case("JobPosting") {
                 continue;
             }
+            let today_ist = Utc::now().with_timezone(&Kolkata).date_naive();
+            let valid_through_expired = node["validThrough"]
+                .as_str()
+                .and_then(parse_date_to_ist)
+                .is_some_and(|d| d < today_ist);
             let title = node["title"].as_str().unwrap_or("").to_string();
             let company = node["hiringOrganization"]["name"]
                 .as_str()
@@ -47,7 +56,10 @@ fn extract_jsonld_jobs(html: &str, default_company: &str, page_url: &str) -> Vec
                 .to_string();
             let posted = node["datePosted"].as_str().unwrap_or("").to_string();
             let employment_type = node["employmentType"].as_str().unwrap_or("").to_string();
-            let summary = strip_html(node["description"].as_str().unwrap_or(""));
+            let mut summary = strip_html(node["description"].as_str().unwrap_or(""));
+            if valid_through_expired {
+                summary = format!("Job posting has expired. {summary}");
+            }
             let location = node["jobLocation"]["address"]["addressLocality"]
                 .as_str()
                 .or_else(|| node["jobLocation"]["address"]["addressRegion"].as_str())
@@ -65,11 +77,17 @@ fn extract_jsonld_jobs(html: &str, default_company: &str, page_url: &str) -> Vec
                 company,
                 location,
                 employment_type,
+                apply_url: job_url.clone(),
                 url: job_url,
                 source: "Company Career Page".into(),
                 posted,
                 summary,
-                status: JobStatus::Active,
+                status: if valid_through_expired {
+                    JobStatus::Expired
+                } else {
+                    JobStatus::Active
+                },
+                authoritative: !valid_through_expired,
                 ..Default::default()
             });
         }
@@ -140,16 +158,21 @@ fn extract_career_links(html: &str, default_company: &str, page_url: &str) -> Ve
         let Some(full_url) = resolve_href(&base, &href) else {
             continue;
         };
+        if canonicalize_url(&full_url) == canonicalize_url(page_url) {
+            continue;
+        }
         if !seen.insert(full_url.clone()) {
             continue;
         }
         out.push(JobCandidate {
             title: anchor_text,
             company: default_company.to_string(),
+            apply_url: full_url.clone(),
             url: full_url,
             source: "Company Career Page".into(),
             summary: format!("Official career page listing at {default_company}"),
             status: JobStatus::Uncertain,
+            authoritative: false,
             ..Default::default()
         });
     }

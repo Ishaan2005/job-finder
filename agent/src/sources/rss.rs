@@ -73,15 +73,25 @@ pub fn parse_rss_atom(xml: &str, is_google_alert: bool) -> Vec<JobCandidate> {
             };
         }
 
+        let apply_url = Regex::new(
+            r#"https://[^\s"'<>]*(?:greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|smartrecruiters\.com|careers\.[^\s"'<>/]+)[^\s"'<>]*"#,
+        )
+        .unwrap()
+        .find(&raw_desc)
+        .map(|m| m.as_str().trim_end_matches(['.', ',', ')', ';']).to_string())
+        .unwrap_or_default();
+
         out.push(JobCandidate {
             title,
             company: String::new(),
             location: String::new(),
+            apply_url,
             url: link,
             source,
             posted,
             summary,
             status: JobStatus::Uncertain,
+            authoritative: false,
             ..Default::default()
         });
     }

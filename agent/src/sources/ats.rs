@@ -84,16 +84,24 @@ pub async fn fetch_greenhouse(http: &reqwest::Client, board: &GreenhouseBoard) -
             format!("Department: {dept}. {content}")
         };
 
+        let req_id = j["id"]
+            .as_i64()
+            .map(|id| id.to_string())
+            .or_else(|| j["id"].as_str().map(String::from))
+            .unwrap_or_default();
         candidates.push(JobCandidate {
             title,
             company: board.company.clone(),
             location,
+            apply_url: job_url.clone(),
             url: job_url,
             source: "Greenhouse".into(),
             source_id: source_id.clone(),
+            requisition_id: req_id,
             posted,
             summary,
             status: JobStatus::Active,
+            authoritative: true,
             ..Default::default()
         });
     }
@@ -176,17 +184,26 @@ pub async fn fetch_lever(http: &reqwest::Client, board: &LeverBoard) -> SourceOu
             }
         }
 
+        let apply_url = j["applyUrl"]
+            .as_str()
+            .filter(|u| !u.is_empty())
+            .unwrap_or(&job_url)
+            .to_string();
+        let req_id = j["id"].as_str().unwrap_or("").to_string();
         candidates.push(JobCandidate {
             title,
             company: board.company.clone(),
             location,
             employment_type: commitment,
+            apply_url,
             url: job_url,
             source: "Lever".into(),
             source_id: source_id.clone(),
+            requisition_id: req_id,
             posted,
             summary: desc,
             status: JobStatus::Active,
+            authoritative: true,
             ..Default::default()
         });
     }
@@ -261,17 +278,26 @@ pub async fn fetch_ashby(http: &reqwest::Client, board: &AshbyBoard) -> SourceOu
             .unwrap_or("")
             .to_string();
 
+        let apply_url = j["applyUrl"]
+            .as_str()
+            .filter(|u| !u.is_empty())
+            .unwrap_or(&job_url)
+            .to_string();
+        let req_id = j["id"].as_str().unwrap_or("").to_string();
         candidates.push(JobCandidate {
             title,
             company: board.company.clone(),
             location,
             employment_type,
+            apply_url,
             url: job_url,
             source: "Ashby".into(),
             source_id: source_id.clone(),
+            requisition_id: req_id,
             posted,
             summary,
             status: JobStatus::Active,
+            authoritative: true,
             ..Default::default()
         });
     }
@@ -390,12 +416,15 @@ pub async fn fetch_smartrecruiters(
             location,
             employment_type,
             experience: exp,
+            apply_url: job_url.clone(),
             url: job_url,
             source: "SmartRecruiters".into(),
             source_id: source_id.clone(),
+            requisition_id: id.to_string(),
             posted,
             summary,
             status: JobStatus::Active,
+            authoritative: true,
             ..Default::default()
         });
     }
@@ -415,7 +444,10 @@ pub async fn fetch_workday(http: &reqwest::Client, board: &WorkdayBoard) -> Sour
             "Verification".into(),
             "FPGA".into(),
             "Physical Design".into(),
+            "SoC".into(),
+            "Silicon Validation".into(),
             "Graduate".into(),
+            "Apprentice".into(),
         ]
     } else {
         board.queries.clone()
@@ -514,16 +546,20 @@ pub async fn fetch_workday(http: &reqwest::Client, board: &WorkdayBoard) -> Sour
                 format!("{web_base}{ext_path}")
             };
 
+            let req_id = crate::normalize::extract_requisition_id(&job_url, &title, &bullet_text);
             candidates.push(JobCandidate {
                 title,
                 company: board.company.clone(),
                 location,
+                apply_url: job_url.clone(),
                 url: job_url,
                 source: "Workday".into(),
                 source_id: source_id.clone(),
+                requisition_id: req_id,
                 posted,
                 summary: bullet_text,
                 status: JobStatus::Active,
+                authoritative: true,
                 ..Default::default()
             });
         }

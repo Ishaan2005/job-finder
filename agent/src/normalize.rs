@@ -95,6 +95,12 @@ pub fn canonicalize_url(value: &str) -> String {
                         | "lever-source"
                         | "lever-origin"
                         | "ashby_jid"
+                        | "ebp"
+                        | "recommendedflavor"
+                        | "currentjobid"
+                        | "src"
+                        | "xp"
+                        | "sid"
                 ))
         })
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
@@ -150,7 +156,12 @@ pub fn normalize_title_key(title: &str) -> String {
 /// Returns a deduplication key `(title, company)` only when company is known and non-generic.
 pub fn dedup_title_company_key(title: &str, company: &str) -> Option<String> {
     let nc = normalize_company_name(company);
-    if nc.is_empty() || nc == "unknown" || nc == "confidential" || nc == "hiring" {
+    if nc.is_empty()
+        || matches!(
+            nc.as_str(),
+            "unknown" | "confidential" | "hiring" | "various" | "multiple" | "stealth"
+        )
+    {
         return None;
     }
     let nt = normalize_title_key(title);
@@ -158,6 +169,157 @@ pub fn dedup_title_company_key(title: &str, company: &str) -> Option<String> {
         return None;
     }
     Some(format!("{nt}|{nc}"))
+}
+
+pub fn normalize_city_key(location: &str) -> String {
+    let l = location.trim().to_lowercase();
+    if l.is_empty() || l == "india" {
+        return String::new();
+    }
+    let aliases = [
+        ("bengaluru", "bengaluru"),
+        ("bangalore", "bengaluru"),
+        ("hyderabad", "hyderabad"),
+        ("ahmedabad", "ahmedabad"),
+        ("gandhinagar", "gandhinagar"),
+        ("vadodara", "vadodara"),
+        ("surat", "surat"),
+        ("sanand", "sanand"),
+        ("dholera", "dholera"),
+        ("pune", "pune"),
+        ("noida", "noida"),
+        ("gurugram", "gurugram"),
+        ("gurgaon", "gurugram"),
+        ("chennai", "chennai"),
+        ("mumbai", "mumbai"),
+        ("delhi", "delhi"),
+        ("kolkata", "kolkata"),
+        ("kochi", "kochi"),
+        ("chandigarh", "chandigarh"),
+        ("remote", "remote"),
+    ];
+    for (needle, norm) in aliases {
+        if has_word(&l, needle) {
+            return norm.to_string();
+        }
+    }
+    String::new()
+}
+
+pub fn dedup_company_title_location_key(
+    title: &str,
+    company: &str,
+    location: &str,
+) -> Option<String> {
+    let base = dedup_title_company_key(title, company)?;
+    let city = normalize_city_key(location);
+    if city.is_empty() {
+        None
+    } else {
+        Some(format!("{base}|{city}"))
+    }
+}
+
+pub fn extract_requisition_id(url: &str, title: &str, summary: &str) -> String {
+    let u = url.trim();
+    let patterns = [
+        r"(?i)greenhouse\.io/[^/]+/jobs/(\d{5,15})",
+        r"(?i)[?&]gh_jid=(\d{5,15})",
+        r"(?i)jobs\.lever\.co/[^/]+/([0-9a-f-]{8,36})",
+        r"(?i)jobs\.ashbyhq\.com/[^/]+/([0-9a-f-]{8,36})",
+        r"(?i)jobs\.smartrecruiters\.com/[^/]+/(\d{6,20})",
+        r"(?i)linkedin\.com/(?:comm/)?jobs/view/(?:[^/?]+-)?(\d{7,15})",
+        r"(?i)[/_-]((?:JR|REQ|R)\d{4,12})\b",
+    ];
+    for pat in patterns {
+        if let Some(c) = Regex::new(pat).unwrap().captures(u) {
+            return c[1].to_uppercase();
+        }
+    }
+    let combined = format!("{title} {summary}");
+    let text_re = Regex::new(
+        r"(?i)\b(?:req(?:uisition)?\s*(?:id|no\.?|number|#)?|job\s*(?:id|req))\s*[:#-]\s*([A-Z0-9][A-Z0-9_-]{3,20})\b",
+    )
+    .unwrap();
+    if let Some(c) = text_re.captures(&combined) {
+        return c[1].to_uppercase();
+    }
+    String::new()
+}
+
+pub fn dedup_company_req_key(company: &str, req_id: &str) -> Option<String> {
+    let nc = normalize_company_name(company);
+    let req = req_id.trim().to_lowercase();
+    if nc.is_empty()
+        || req.is_empty()
+        || matches!(nc.as_str(), "unknown" | "confidential" | "hiring")
+    {
+        return None;
+    }
+    Some(format!("{nc}|req:{req}"))
+}
+
+pub fn is_official_job_url(url: &str) -> bool {
+    let u = url.to_lowercase();
+    if u.contains("linkedin.com")
+        || u.contains("naukri.")
+        || u.contains("indeed.")
+        || u.contains("foundit.")
+        || u.contains("glassdoor.")
+        || u.contains("hirist.")
+        || u.contains("adzuna.")
+        || u.contains("jooble.")
+        || u.contains("google.com")
+    {
+        return false;
+    }
+    true
+}
+
+pub fn source_priority(source: &str, url: &str) -> u8 {
+    let s = source.to_lowercase();
+    let u = url.to_lowercase();
+    if s.contains("greenhouse")
+        || s.contains("lever")
+        || s.contains("ashby")
+        || s.contains("smartrecruiters")
+        || s.contains("workday")
+        || u.contains("greenhouse.io")
+        || u.contains("lever.co")
+        || u.contains("ashbyhq.com")
+        || u.contains("smartrecruiters.com")
+        || u.contains("myworkdayjobs.com")
+    {
+        return 5;
+    }
+    if s.contains("career page") || s == "company site" {
+        return 4;
+    }
+    if s.contains("remotive")
+        || s.contains("himalayas")
+        || s.contains("arbeitnow")
+        || s.contains("naukri")
+        || s.contains("hirist")
+        || s.contains("foundit")
+        || s.contains("instahyre")
+    {
+        return 3;
+    }
+    if s.contains("adzuna")
+        || s.contains("jooble")
+        || s.contains("indeed")
+        || s.contains("glassdoor")
+        || s.contains("wellfound")
+    {
+        return 2;
+    }
+    if s == "linkedin" || s.contains("google alert") || s.contains("rss") {
+        return 1;
+    }
+    if s.contains("linkedin post") || u.contains("linkedin.com/posts") || u.contains("linkedin.com/feed") {
+        return 0;
+    }
+    2
 }
 
 pub fn source_from_url(url: &str) -> String {
@@ -552,8 +714,9 @@ pub fn normalize_posted_date(posted: &str, today: NaiveDate) -> String {
 }
 
 pub fn find_posted(text: &str) -> String {
+    // Only extract explicit posting-date phrases; avoid false positives like "apply today".
     Regex::new(
-        r"(?i)(\b\d{4}-\d{2}-\d{2}\b|\d+\+?\s*(?:day|week|month|year|hour|hr)s?\s+ago|\b(?:a|one|an)\s+(?:day|week|month|hour)\s+ago\b|\b\d+\+?[dw]\s+ago\b|just posted|just now|today|yesterday)",
+        r"(?i)((?:posted|published|updated|active)\s*(?:on|:)?\s*(?:\d{4}-\d{2}-\d{2}|today|yesterday)|\b\d+\+?\s*(?:day|week|month|year|hour|hr)s?\s+ago\b|\b(?:a|one|an)\s+(?:day|week|month|hour)\s+ago\b|\b\d+\+?[dw]\s+ago\b|\bjust\s+posted\b)",
     )
     .unwrap()
     .find(text)
@@ -873,7 +1036,18 @@ pub fn is_india_or_open_remote(location: &str, title: &str, summary: &str) -> bo
 }
 
 pub fn build_job_base(c: JobCandidate, today: NaiveDate) -> crate::models::Job {
+    use crate::models::{DateStatus, JobStatus, VerificationStatus};
+
     let url = canonicalize_url(&c.url);
+    let apply_url = if c.apply_url.trim().is_empty() {
+        if is_official_job_url(&url) && safe_http_url(&url) {
+            url.clone()
+        } else {
+            String::new()
+        }
+    } else {
+        canonicalize_url(&c.apply_url)
+    };
     let (title, company) = tidy_title(&c.title, &c.company);
     let summary = strip_html(&c.summary);
     let location = normalize_location(&c.location, &format!("{title} {summary}"));
@@ -890,6 +1064,33 @@ pub fn build_job_base(c: JobCandidate, today: NaiveDate) -> crate::models::Job {
     } else {
         c.source.clone()
     };
+    let requisition_id = if !c.requisition_id.trim().is_empty() {
+        c.requisition_id.trim().to_uppercase()
+    } else {
+        let from_apply = if !apply_url.is_empty() {
+            extract_requisition_id(&apply_url, &title, &summary)
+        } else {
+            String::new()
+        };
+        if !from_apply.is_empty() {
+            from_apply
+        } else {
+            extract_requisition_id(&url, &title, &summary)
+        }
+    };
+
+    let verification_status = match c.status {
+        JobStatus::Active => VerificationStatus::VerifiedOpen,
+        JobStatus::Expired => VerificationStatus::Closed,
+        JobStatus::Uncertain => VerificationStatus::Unverified,
+    };
+    let date_status = if !posted.is_empty() {
+        DateStatus::VerifiedRecent
+    } else if verification_status == VerificationStatus::VerifiedOpen {
+        DateStatus::DateUnknown
+    } else {
+        DateStatus::Unverified
+    };
 
     crate::models::Job {
         id: job_id(&url),
@@ -904,9 +1105,13 @@ pub fn build_job_base(c: JobCandidate, today: NaiveDate) -> crate::models::Job {
         experience,
         role_category,
         url,
+        apply_url,
         source,
+        secondary_sources: vec![],
         source_id: c.source_id,
+        requisition_id,
         posted,
+        date_status,
         summary: summary.chars().take(600).collect(),
         ai_summary: String::new(),
         required_skills: c.skills,
@@ -917,6 +1122,9 @@ pub fn build_job_base(c: JobCandidate, today: NaiveDate) -> crate::models::Job {
         missing: vec![],
         ai: false,
         status: c.status,
+        verification_status,
+        verification_note: String::new(),
+        evidence: strip_html(&c.evidence).chars().take(240).collect(),
         first_seen: String::new(),
         last_seen: String::new(),
         recruiter_email: email,

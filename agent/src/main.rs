@@ -13,6 +13,7 @@ mod normalize;
 mod scoring;
 mod sources;
 mod validation;
+mod verify;
 
 #[cfg(test)]
 mod tests;
@@ -21,16 +22,22 @@ use ai::{env, read_limited_body, AiClient};
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Datelike, Duration, FixedOffset, Timelike, Utc};
 use chrono_tz::Asia::Kolkata;
-use models::{Db, Job, JobStatus, Profile, RunLog, SourceRunStats, MAX_ALERT_FEEDS, MAX_DB_BYTES};
+use models::{
+    DateStatus, Db, Job, JobStatus, PipelineDiagnostics, Profile, RunLog, SourceRunStats,
+    VerificationStatus, MAX_ALERT_FEEDS, MAX_DB_BYTES,
+};
 use normalize::{
-    build_job_base, dedup_title_company_key, is_allowed_alert_feed, is_safe_https_url,
-    normalize_posted_date, post_age_days, scrub_phone, tidy_title,
+    build_job_base, dedup_company_req_key, dedup_company_title_location_key,
+    dedup_title_company_key, is_allowed_alert_feed, is_official_job_url, is_safe_https_url,
+    job_id, normalize_city_key, normalize_posted_date, post_age_days, scrub_phone,
+    source_priority, tidy_title,
 };
 use scoring::{is_relevant, keyword_score, match_tier_for_score};
 use sources::{collect_all_sources, SourceOutcome};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration as StdDuration;
-use validation::{validate_job, ValidationResult};
+use validation::{refresh_date_and_freshness, validate_job, ValidationResult};
+use verify::verify_job_live;
 
 fn jobs_data_url(value: &str) -> Option<reqwest::Url> {
     if value.len() > 2048 {
@@ -127,16 +134,149 @@ async fn load_previous_db(http: &reqwest::Client, out_path: &str) -> Db {
     Db::default()
 }
 
-fn merge_existing_job(existing: &mut Job, incoming: &Job, today_str: &str) {
+const MAX_LIVE_CHECKS_PER_RUN: usize = 30;
+const MAX_AI_CLASSIFY_PER_RUN: usize = 12;
+
+fn add_secondary_source(list: &mut Vec<String>, src: &str, primary_src: &str) {
+    let trimmed = src.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case(primary_src)
+        || list.iter().any(|x| x.eq_ignore_ascii_case(trimmed))
+    {
+        return;
+    }
+    list.push(trimmed.to_string());
+}
+
+fn same_city_or_unconstrained(a_loc: &str, b_loc: &str) -> bool {
+    let ca = normalize_city_key(a_loc);
+    let cb = normalize_city_key(b_loc);
+    ca.is_empty() || cb.is_empty() || ca == cb
+}
+
+fn find_duplicate_index(jobs: &[Job], candidate: &Job) -> Option<usize> {
+    let apply_id = if !candidate.apply_url.is_empty() {
+        Some(job_id(&candidate.apply_url))
+    } else {
+        None
+    };
+    let req_key = dedup_company_req_key(&candidate.company, &candidate.requisition_id);
+    let ctl_key =
+        dedup_company_title_location_key(&candidate.title, &candidate.company, &candidate.location);
+    let tc_key = dedup_title_company_key(&candidate.title, &candidate.company);
+
+    for (idx, existing) in jobs.iter().enumerate() {
+        if existing.id == candidate.id {
+            return Some(idx);
+        }
+        if !existing.apply_url.is_empty()
+            && (existing.apply_url == candidate.url
+                || (!candidate.apply_url.is_empty() && existing.apply_url == candidate.apply_url))
+        {
+            return Some(idx);
+        }
+        if let Some(ref aid) = apply_id {
+            if existing.id == *aid {
+                return Some(idx);
+            }
+        }
+        if let (Some(rk), Some(ek)) = (
+            &req_key,
+            dedup_company_req_key(&existing.company, &existing.requisition_id),
+        ) {
+            if rk == &ek {
+                return Some(idx);
+            }
+        }
+        if let (Some(ck), Some(ek)) = (
+            &ctl_key,
+            dedup_company_title_location_key(
+                &existing.title,
+                &existing.company,
+                &existing.location,
+            ),
+        ) {
+            if ck == &ek {
+                return Some(idx);
+            }
+        }
+        if let (Some(tk), Some(ek)) = (
+            &tc_key,
+            dedup_title_company_key(&existing.title, &existing.company),
+        ) {
+            if tk == &ek && same_city_or_unconstrained(&existing.location, &candidate.location) {
+                return Some(idx);
+            }
+        }
+    }
+    None
+}
+
+fn merge_duplicate_job(
+    existing: &mut Job,
+    incoming: &Job,
+    today_str: &str,
+    preserve_existing_id: bool,
+) {
     existing.last_seen = today_str.to_string();
-    if incoming.status == JobStatus::Active {
+
+    let incoming_prio = source_priority(&incoming.source, &incoming.url);
+    let existing_prio = source_priority(&existing.source, &existing.url);
+
+    if incoming_prio > existing_prio {
+        let old_src = existing.source.clone();
+        existing.source = incoming.source.clone();
+        add_secondary_source(&mut existing.secondary_sources, &old_src, &existing.source);
+        if !incoming.apply_url.is_empty() {
+            existing.apply_url = incoming.apply_url.clone();
+        } else if is_official_job_url(&incoming.url) {
+            existing.apply_url = incoming.url.clone();
+        }
+        if !preserve_existing_id {
+            existing.url = incoming.url.clone();
+            existing.id = incoming.id.clone();
+        } else if !is_official_job_url(&existing.url) && is_official_job_url(&incoming.url) {
+            existing.url = incoming.url.clone();
+        }
+        if !incoming.source_id.is_empty() {
+            existing.source_id = incoming.source_id.clone();
+        }
+    } else {
+        add_secondary_source(
+            &mut existing.secondary_sources,
+            &incoming.source,
+            &existing.source,
+        );
+        if existing.apply_url.is_empty() && !incoming.apply_url.is_empty() {
+            existing.apply_url = incoming.apply_url.clone();
+        } else if !existing.apply_url.is_empty()
+            && !is_official_job_url(&existing.apply_url)
+            && !incoming.apply_url.is_empty()
+            && is_official_job_url(&incoming.apply_url)
+        {
+            existing.apply_url = incoming.apply_url.clone();
+        }
+    }
+
+    for sec in &incoming.secondary_sources {
+        add_secondary_source(&mut existing.secondary_sources, sec, &existing.source);
+    }
+
+    if incoming.verification_status == VerificationStatus::VerifiedOpen
+        || incoming.status == JobStatus::Active
+    {
         existing.status = JobStatus::Active;
+        existing.verification_status = VerificationStatus::VerifiedOpen;
+        if !incoming.verification_note.is_empty() {
+            existing.verification_note = incoming.verification_note.clone();
+        }
     }
     if existing.location.is_empty() && !incoming.location.is_empty() {
         existing.location = incoming.location.clone();
     }
     if existing.posted.is_empty() && !incoming.posted.is_empty() {
         existing.posted = incoming.posted.clone();
+        existing.date_status = incoming.date_status;
     }
     if existing.employment_type.is_empty() && !incoming.employment_type.is_empty() {
         existing.employment_type = incoming.employment_type.clone();
@@ -144,15 +284,26 @@ fn merge_existing_job(existing: &mut Job, incoming: &Job, today_str: &str) {
     if existing.experience.is_empty() && !incoming.experience.is_empty() {
         existing.experience = incoming.experience.clone();
     }
+    if existing.requisition_id.is_empty() && !incoming.requisition_id.is_empty() {
+        existing.requisition_id = incoming.requisition_id.clone();
+    }
     if existing.recruiter_email.is_empty() && !incoming.recruiter_email.is_empty() {
         existing.recruiter_email = incoming.recruiter_email.clone();
     }
     if existing.summary.len() < incoming.summary.len() {
         existing.summary = incoming.summary.clone();
     }
+    if existing.evidence.is_empty() && !incoming.evidence.is_empty() {
+        existing.evidence = incoming.evidence.clone();
+    }
     if existing.source_id.is_empty() && !incoming.source_id.is_empty() {
         existing.source_id = incoming.source_id.clone();
     }
+}
+
+fn needs_ai_classification(job: &Job) -> bool {
+    let s = job.source.to_lowercase();
+    s.contains("linkedin") || s.contains("google alert") || s.contains("rss")
 }
 
 fn summarize_zero_reason(
@@ -218,33 +369,21 @@ pub async fn run_pipeline(
     let outcomes: Vec<SourceOutcome> =
         collect_all_sources(http, p, ai, &today_str, slot, day_ordinal).await;
 
-    // Track known jobs by canonical ID and normalized (title, company)
-    let mut known_ids: HashMap<String, usize> = HashMap::new();
-    let mut known_keys: HashMap<String, usize> = HashMap::new();
-    for (i, j) in db.jobs.iter().enumerate() {
-        known_ids.insert(j.id.clone(), i);
-        if let Some(k) = dedup_title_company_key(&j.title, &j.company) {
-            known_keys.insert(k, i);
-        }
-    }
-
-    let mut seen_run_ids: HashSet<String> = HashSet::new();
-    let mut seen_run_keys: HashSet<String> = HashSet::new();
     let mut fresh: Vec<Job> = Vec::new();
     let mut source_stats: Vec<SourceRunStats> = Vec::new();
-
-    // Track authoritative board live IDs for expiry detection
     let mut authoritative_live_ids: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut blocked_domains: HashSet<String> = HashSet::new();
+    let mut live_checks_done = 0usize;
+    let mut ai_classify_done = 0usize;
+    let skip_live_verify = env("DISABLE_LIVE_VERIFY").as_deref() == Some("1");
 
-    let mut total_raw = 0usize;
-    let mut total_validated = 0usize;
-    let mut total_relevant = 0usize;
+    let mut diag = PipelineDiagnostics::default();
     let mut total_known = 0usize;
-    let mut total_expired = 0usize;
 
     for outcome in outcomes {
         let mut st = outcome.stats;
-        total_raw += st.fetched;
+        diag.search_results_retrieved += st.fetched;
+        diag.non_job_posts_rejected += st.non_job_rejected;
 
         if let Some(board_id) = &outcome.authoritative_board_id {
             if st.status == "ok" && st.fetched > 0 {
@@ -253,7 +392,15 @@ pub async fn run_pipeline(
         }
 
         for candidate in outcome.candidates {
+            let is_authoritative = candidate.authoritative;
             let mut job = build_job_base(candidate, today_d);
+            if is_authoritative {
+                job.verification_status = VerificationStatus::VerifiedOpen;
+                job.status = JobStatus::Active;
+                job.verification_note =
+                    "Confirmed open via official ATS or structured career feed".into();
+            }
+
             if let Some(board_id) = &outcome.authoritative_board_id {
                 if let Some(set) = authoritative_live_ids.get_mut(board_id) {
                     set.insert(job.id.clone());
@@ -261,56 +408,104 @@ pub async fn run_pipeline(
             }
 
             match validate_job(&mut job, today_d, p.max_post_age_days) {
-                ValidationResult::Valid => {
-                    st.validated += 1;
-                    total_validated += 1;
+                ValidationResult::Valid => {}
+                ValidationResult::NonJobPost | ValidationResult::SearchOrGenericPage => {
+                    st.non_job_rejected += 1;
+                    diag.non_job_posts_rejected += 1;
+                    continue;
                 }
                 ValidationResult::ExpiredListing | ValidationResult::TooOld => {
                     st.expired += 1;
-                    total_expired += 1;
+                    diag.expired_listings_rejected += 1;
                     continue;
                 }
-                _ => continue,
+                ValidationResult::InvalidUrl
+                | ValidationResult::InvalidTitle
+                | ValidationResult::InvalidListing
+                | ValidationResult::NonIndiaLocation => {
+                    diag.invalid_listings_rejected += 1;
+                    continue;
+                }
+            }
+
+            // Optional AI classification for ambiguous social/RSS/alert items before scoring
+            if !is_authoritative && needs_ai_classification(&job) {
+                if let Some(ai_client) = ai {
+                    if ai_classify_done < MAX_AI_CLASSIFY_PER_RUN && !ai_client.all_text_exhausted()
+                    {
+                        ai_classify_done += 1;
+                        match ai_client.classify_candidate(&mut job).await {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                st.non_job_rejected += 1;
+                                diag.non_job_posts_rejected += 1;
+                                continue;
+                            }
+                            Err(e) => println!("  AI classification skipped: {e}"),
+                        }
+                    }
+                }
             }
 
             if !is_relevant(p, &job) {
+                diag.vacancies_extracted += 1;
                 continue;
             }
-            st.relevant += 1;
-            total_relevant += 1;
 
-            let dedup_key = dedup_title_company_key(&job.title, &job.company);
-            if seen_run_ids.contains(&job.id)
-                || dedup_key
-                    .as_ref()
-                    .is_some_and(|k| seen_run_keys.contains(k))
+            // Multi-stage live URL verification for non-authoritative sources
+            if !is_authoritative && !skip_live_verify && live_checks_done < MAX_LIVE_CHECKS_PER_RUN
             {
+                live_checks_done += 1;
+                verify_job_live(
+                    http,
+                    &mut job,
+                    today_d,
+                    p.max_post_age_days,
+                    &mut blocked_domains,
+                )
+                .await;
+                if job.status == JobStatus::Expired
+                    || job.verification_status == VerificationStatus::Closed
+                {
+                    st.expired += 1;
+                    diag.expired_listings_rejected += 1;
+                    continue;
+                }
+                if !refresh_date_and_freshness(&mut job, today_d, p.max_post_age_days) {
+                    st.expired += 1;
+                    diag.expired_listings_rejected += 1;
+                    continue;
+                }
+            } else {
+                refresh_date_and_freshness(&mut job, today_d, p.max_post_age_days);
+            }
+
+            diag.vacancies_extracted += 1;
+            st.validated += 1;
+            st.relevant += 1;
+            diag.skill_matched_jobs += 1;
+
+            if let Some(idx) = find_duplicate_index(&fresh, &job) {
+                merge_duplicate_job(&mut fresh[idx], &job, &today_str, false);
                 st.already_known += 1;
                 total_known += 1;
+                diag.duplicates_removed += 1;
                 continue;
             }
 
-            seen_run_ids.insert(job.id.clone());
-            if let Some(ref k) = dedup_key {
-                seen_run_keys.insert(k.clone());
-            }
-
-            let existing_idx = known_ids
-                .get(&job.id)
-                .copied()
-                .or_else(|| dedup_key.as_ref().and_then(|k| known_keys.get(k).copied()));
-
-            if let Some(idx) = existing_idx {
-                merge_existing_job(&mut db.jobs[idx], &job, &today_str);
+            if let Some(idx) = find_duplicate_index(&db.jobs, &job) {
+                merge_duplicate_job(&mut db.jobs[idx], &job, &today_str, true);
                 st.already_known += 1;
                 total_known += 1;
-            } else {
-                keyword_score(p, &mut job);
-                job.first_seen = today_str.clone();
-                job.last_seen = today_str.clone();
-                st.new_jobs += 1;
-                fresh.push(job);
+                diag.duplicates_removed += 1;
+                continue;
             }
+
+            keyword_score(p, &mut job);
+            job.first_seen = today_str.clone();
+            job.last_seen = today_str.clone();
+            st.new_jobs += 1;
+            fresh.push(job);
         }
         source_stats.push(st);
     }
@@ -322,7 +517,10 @@ pub async fn run_pipeline(
             if let Some(live_ids) = authoritative_live_ids.get(&j.source_id) {
                 if !live_ids.contains(&j.id) {
                     j.status = JobStatus::Expired;
+                    j.verification_status = VerificationStatus::Closed;
+                    j.verification_note = "Removed from official ATS board".into();
                     marked_expired += 1;
+                    diag.expired_listings_rejected += 1;
                 }
             }
         }
@@ -331,11 +529,37 @@ pub async fn run_pipeline(
         println!("Marked {marked_expired} closed ATS listings as expired");
     }
 
+    // Re-verify a bounded batch of older non-ATS jobs still in db.jobs
+    if !skip_live_verify {
+        for j in db.jobs.iter_mut() {
+            if live_checks_done >= MAX_LIVE_CHECKS_PER_RUN {
+                break;
+            }
+            if j.source_id.is_empty()
+                && j.status != JobStatus::Expired
+                && j.last_seen != today_str
+            {
+                live_checks_done += 1;
+                verify_job_live(
+                    http,
+                    j,
+                    today_d,
+                    p.max_post_age_days,
+                    &mut blocked_domains,
+                )
+                .await;
+                if j.status == JobStatus::Expired {
+                    diag.expired_listings_rejected += 1;
+                }
+            }
+        }
+    }
+
     fresh.sort_by_key(|job| std::cmp::Reverse(job.score));
     let new_count = fresh.len();
     db.jobs.extend(fresh);
 
-    // Refresh deterministic scores for any un-AI-scored jobs so improvements take effect immediately
+    // Refresh deterministic scores, normalization, and date statuses
     for j in db.jobs.iter_mut() {
         let (t, c) = tidy_title(&j.title, &j.company);
         j.title = t;
@@ -348,6 +572,15 @@ pub async fn run_pipeline(
                 j.posted = norm_p;
             }
         }
+        if j.status == JobStatus::Active && j.verification_status == VerificationStatus::Unverified
+        {
+            j.verification_status = VerificationStatus::VerifiedOpen;
+        } else if j.status == JobStatus::Expired
+            && j.verification_status != VerificationStatus::Closed
+        {
+            j.verification_status = VerificationStatus::Closed;
+        }
+        refresh_date_and_freshness(j, today_d, p.max_post_age_days);
         if !j.ai {
             keyword_score(p, j);
         } else {
@@ -420,14 +653,30 @@ pub async fn run_pipeline(
         println!("Cover letters generated: {letters}");
     }
 
-    // Prune jobs outside keep_days / max_post_age_days
+    // Prune jobs outside keep_days / max_post_age_days (preserving verified-open older jobs)
+    // and purge any legacy non-job posts or search pages from previous DBs.
     let cutoff = (now_ist - Duration::days(p.keep_days))
         .format("%Y-%m-%d")
         .to_string();
     let max_age = p.max_post_age_days;
     db.jobs.retain(|j| {
-        (j.first_seen.is_empty() || j.first_seen >= cutoff)
-            && post_age_days(&j.posted, today_d).is_none_or(|a| a <= max_age)
+        let verified_open = j.verification_status == VerificationStatus::VerifiedOpen
+            || j.status == JobStatus::Active;
+        let age_ok = match post_age_days(&j.posted, today_d) {
+            Some(a) if a <= max_age => true,
+            Some(a) if verified_open && a <= max_age.max(14) * 4 => true,
+            Some(_) => false,
+            None => true,
+        };
+        let not_junk_or_roundup =
+            validation::detect_non_job_post(&j.title, &j.summary, &j.url).is_none()
+                && !validation::looks_like_search_listing_page(&j.url)
+                && !validation::is_junk_title(&j.title)
+                && validation::is_valid_linkedin_result(j);
+
+        (j.first_seen.is_empty() || j.first_seen >= cutoff || verified_open)
+            && age_ok
+            && not_junk_or_roundup
             && is_relevant(p, j)
     });
 
@@ -447,22 +696,51 @@ pub async fn run_pipeline(
             .then(a.title.cmp(&b.title))
     });
 
+    for j in &db.jobs {
+        if j.status == JobStatus::Expired || j.verification_status == VerificationStatus::Closed {
+            continue;
+        }
+        if matches!(j.date_status, DateStatus::VerifiedRecent | DateStatus::Older) {
+            diag.date_verified_jobs += 1;
+        }
+        if j.verification_status == VerificationStatus::VerifiedOpen {
+            diag.verified_open_jobs += 1;
+        } else if j.verification_status == VerificationStatus::Unverified {
+            diag.unverified_jobs_saved += 1;
+        }
+    }
+
+    println!(
+        "Pipeline diagnostics: retrieved={} extracted={} non_job_rejected={} invalid_rejected={} expired_rejected={} duplicates_removed={} skill_matched={} date_verified={} verified_open={} unverified_saved={}",
+        diag.search_results_retrieved,
+        diag.vacancies_extracted,
+        diag.non_job_posts_rejected,
+        diag.invalid_listings_rejected,
+        diag.expired_listings_rejected,
+        diag.duplicates_removed,
+        diag.skill_matched_jobs,
+        diag.date_verified_jobs,
+        diag.verified_open_jobs,
+        diag.unverified_jobs_saved
+    );
+
     let zero_reason = summarize_zero_reason(
-        total_raw,
-        total_validated,
-        total_relevant,
+        diag.search_results_retrieved,
+        diag.vacancies_extracted,
+        diag.skill_matched_jobs,
         new_count,
         total_known,
-        total_expired,
+        diag.expired_listings_rejected,
         &source_stats,
     );
 
     db.runs.push(RunLog {
         at: now_ist.format("%Y-%m-%d %H:%M").to_string(),
-        found: total_relevant,
+        found: diag.skill_matched_jobs,
         new: new_count,
         total: db.jobs.len(),
         zero_reason,
+        diagnostics: diag,
         sources: source_stats,
     });
     let keep_runs = db.runs.len().saturating_sub(60);

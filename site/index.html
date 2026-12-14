@@ -66,6 +66,9 @@
   .b-active { background:#e7f6ee; color:#145a32; }
   .b-uncertain { background:#fef5e7; color:#7d5a00; }
   .b-expired { background:#fdecea; color:#922b21; }
+  .b-recent { background:#e7f6ee; color:#145a32; }
+  .b-older { background:#e8f1ff; color:#1e40af; }
+  .b-unknown { background:#eef2f7; color:#5b6576; }
 
   .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 10px; }
   .tab { padding:7px 12px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; font-size:13px; }
@@ -219,6 +222,11 @@
         <option value="Possible">Possible</option>
         <option value="Weak">Weak</option>
       </select></label>
+      <label>Verify <select id="fVerify">
+        <option value="">All status</option>
+        <option value="verified_open">Verified Open</option>
+        <option value="unverified">Unverified</option>
+      </select></label>
       <label>Sort <select id="sort"><option value="date">Newest posted</option><option value="score">Best match</option></select></label>
       <div class="view" role="group" aria-label="View">
         <button type="button" data-view="cards">Cards</button><button type="button" data-view="table">Table</button>
@@ -304,7 +312,27 @@ const postedText = (d) => {
 
 let data = { jobs: [], runs: [] };
 let tab = "todo", selectedDate = "", tracker = {}, edits = {};
-let filters = { source: "", company: "", location: "", role: "", exp: "", tier: "" };
+let filters = { source: "", company: "", location: "", role: "", exp: "", tier: "", verify: "" };
+
+const isVerifiedOpen = (j) => (j.verification_status || "").toLowerCase() === "verified_open" || (j.status || "").toLowerCase() === "active";
+const isClosedJob = (j) => (j.verification_status || "").toLowerCase() === "closed" || (j.status || "").toLowerCase() === "expired";
+const isVerifiedRecent = (j) => {
+  if (j.date_status === "verified_recent") return true;
+  if (j.date_status === "older" || j.date_status === "date_unknown" || j.date_status === "unverified") return false;
+  const a = ageDays(j.posted);
+  return a !== null && a <= (data.max_post_age_days || 14);
+};
+const isVerifiedNewToday = (j) => j.first_seen === todayStr() && isVerifiedOpen(j) && isVerifiedRecent(j);
+const applyUrlOf = (j) => safeJobUrl(j.apply_url) || safeJobUrl(j.url);
+const isNonJobPostUi = (j) => {
+  const u = (j.url || "").toLowerCase();
+  const t = (j.title || "");
+  if ((u.includes("linkedin.com/posts") || u.includes("linkedin.com/feed/update")) && !safeJobUrl(j.apply_url)) return true;
+  if (u.includes("linkedin.com/jobs/") && !u.includes("/jobs/view/")) return true;
+  if (/\b\d[\d,]*\+?\s*(?:open\s*(?:positions?|roles?|jobs?|vacancies|openings?)|jobs?|openings?|roles?)\b/i.test(t)) return true;
+  if (/(?:open\s*(?:positions?|roles?|openings?))\s*[:\-–]\s*\d+/i.test(t)) return true;
+  return false;
+};
 
 const jobDay = (j) => (/^\d{4}-\d{2}-\d{2}/.test(j.posted || "") ? j.posted.slice(0, 10) : j.first_seen || "");
 const jobsForSelectedDate = () => (selectedDate ? data.jobs.filter((j) => jobDay(j) === selectedDate) : data.jobs);
@@ -347,8 +375,8 @@ function toast(msg) {
 
 function inTab(j, t) {
   const s = statusOf(j);
-  if (t === "all") return true;
-  if (t === "todo") return s === "New" || s === "Saved";
+  if (t === "all") return !isClosedJob(j);
+  if (t === "todo") return (s === "New" || s === "Saved") && !isClosedJob(j);
   return s === t;
 }
 
@@ -367,10 +395,10 @@ function renderStats() {
   const count = (fn) => jobs.filter(fn).length;
   const all = Object.values(tracker);
   const tcount = (fn) => all.filter(fn).length;
-  const newToday = data.jobs.filter((j) => j.first_seen === todayStr()).length;
+  const newToday = data.jobs.filter(isVerifiedNewToday).length;
   const items = [
     ["all", "Total jobs", data.jobs.length, "var(--navy)"],
-    ["today", "New today", newToday, "var(--blue)"],
+    ["today", "Verified new", newToday, "var(--blue)"],
     ["todo", "To apply", count((j) => ["New", "Saved"].includes(statusOf(j))), "var(--amber)"],
     ["Saved", "Saved", tcount((t) => t.s === "Saved"), "#0284c7"],
     ["Applied", "Applied", tcount((t) => !!t.applied || t.s === "Applied"), "var(--green)"],
@@ -444,6 +472,7 @@ function populateDropdowns() {
   fill("fRole", "All roles", uniq((j) => j.role_category), filters.role);
   $("fExp").value = filters.exp;
   $("fTier").value = filters.tier;
+  $("fVerify").value = filters.verify;
 }
 
 function renderRuns() {
@@ -458,14 +487,17 @@ function renderRuns() {
   $("runsList").innerHTML = runs.slice(0, 8).map((r) => {
     const srcs = (r.sources || []).map((s) => {
       const cls = s.status === "ok" ? "b-ok" : s.status === "rate_limited" ? "b-warn" : s.status === "skipped" ? "b-skip" : "b-err";
-      const title = `${s.kind} | fetched:${s.fetched} valid:${s.validated} rel:${s.relevant} new:${s.new_jobs} known:${s.already_known}${s.note ? " | " + s.note : ""}`;
+      const title = `${s.kind} | fetched:${s.fetched} non_job:${s.non_job_rejected || 0} valid:${s.validated} rel:${s.relevant} new:${s.new_jobs} known:${s.already_known}${s.note ? " | " + s.note : ""}`;
       return `<span class="badge ${cls}" title="${esc(title)}">${esc(s.source)}: ${s.status}${s.status === "ok" ? ` (${s.new_jobs}/${s.fetched})` : ""}</span>`;
     }).join("");
+    const dg = r.diagnostics;
+    const diagLine = dg ? `<div class="reason" style="margin:4px 0 6px;">Stages: retrieved ${dg.search_results_retrieved || 0} · extracted ${dg.vacancies_extracted || 0} · non-job rejected ${dg.non_job_posts_rejected || 0} · invalid ${dg.invalid_listings_rejected || 0} · expired ${dg.expired_listings_rejected || 0} · deduped ${dg.duplicates_removed || 0} · matched ${dg.skill_matched_jobs || 0} · date-verified ${dg.date_verified_jobs || 0} · verified-open ${dg.verified_open_jobs || 0} · unverified ${dg.unverified_jobs_saved || 0}</div>` : "";
     return `<div class="run-item">
       <div class="run-head">
         <span>${esc(r.at)} IST</span>
         <span>Relevant: ${r.found} · New: ${r.new} · Total: ${r.total}${r.zero_reason ? " · <em>" + esc(r.zero_reason) + "</em>" : ""}</span>
       </div>
+      ${diagLine}
       <div class="run-srcs">${srcs || "<span class='badge b-skip'>No per-source telemetry</span>"}</div>
     </div>`;
   }).join("");
@@ -492,10 +524,26 @@ const COLS = [
 ];
 
 function statusBadge(j) {
-  const st = (j.status || "uncertain").toLowerCase();
-  if (st === "active") return '<span class="badge b-active" title="Confirmed open by ATS/source">Active</span>';
-  if (st === "expired") return '<span class="badge b-expired" title="Closed or expired">Expired</span>';
-  return '<span class="badge b-uncertain" title="Status unverified by feed/search">Uncertain</span>';
+  const note = j.verification_note ? ` (${j.verification_note})` : "";
+  if (isVerifiedOpen(j)) return `<span class="badge b-active" title="Verified open${esc(note)}">Verified Open</span>`;
+  if (isClosedJob(j)) return `<span class="badge b-expired" title="Closed or expired${esc(note)}">Closed</span>`;
+  return `<span class="badge b-uncertain" title="Could not verify live page${esc(note)}">Unverified</span>`;
+}
+
+function dateBadge(j) {
+  const ds = (j.date_status || "").toLowerCase();
+  if (ds === "verified_recent" || (!ds && isVerifiedRecent(j))) {
+    return '<span class="badge b-recent" title="Posting date established within freshness window">Recently Posted</span>';
+  }
+  if (ds === "older" || (ageDays(j.posted) !== null && ageDays(j.posted) > (data.max_post_age_days || 14))) {
+    return '<span class="badge b-older" title="Older posting independently verified open">Older but Open</span>';
+  }
+  return '<span class="badge b-unknown" title="No reliable posting date available">Date Unknown</span>';
+}
+
+function sourceLabel(j) {
+  const secs = (j.secondary_sources || []).filter(Boolean);
+  return secs.length ? `${j.source} (+ ${secs.join(", ")})` : j.source;
 }
 
 function tableHtml(jobs) {
@@ -506,17 +554,17 @@ function tableHtml(jobs) {
   });
   const head = COLS.map(([k, label]) => `<th scope="col" data-sortcol="${k}"${k === tSort.key ? ` aria-sort="${tSort.dir > 0 ? "ascending" : "descending"}"` : ""}>${label}</th>`).join("");
   const body = rows.map((j) => {
-    const s = statusOf(j), d = jobDay(j), a = ageDays(d);
+    const s = statusOf(j), d = jobDay(j), a = ageDays(j.posted), href = applyUrlOf(j);
     return `<tr>
-      <td class="nowrap" title="${esc(d)}">${a === null ? "Unknown" : a === 0 ? "Today" : a === 1 ? "Yesterday" : a + "d ago"}<br><small style="color:var(--muted)">${esc(d)}</small></td>
+      <td class="nowrap" title="${esc(j.posted || "Date Unknown")}">${a === null ? "Date Unknown" : a === 0 ? "Today" : a === 1 ? "Yesterday" : a + "d ago"}<br>${dateBadge(j)}</td>
       <td><span class="sc" style="background:${color(j.score)}">${j.score}</span><br><small style="color:var(--muted)">${esc(tierOf(j))}</small></td>
-      <td><a class="tt" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>${j.first_seen === todayStr() ? ' <span class="new">NEW</span>' : ""} ${statusBadge(j)}</td>
+      <td><a class="tt" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>${isVerifiedNewToday(j) ? ' <span class="new">NEW</span>' : ""} ${statusBadge(j)}<br><small style="color:var(--muted)">${esc(j.employment_type || "Type unspecified")} · ${esc(j.experience || "Exp unspecified")}</small></td>
       <td>${esc(j.company)}</td>
       <td>${esc(j.location || "—")}</td>
       <td>${esc(j.role_category || "—")}</td>
-      <td><span class="src">${esc(j.source)}</span></td>
+      <td><span class="src">${esc(sourceLabel(j))}</span></td>
       <td><select data-id="${esc(j.id)}" aria-label="Status for ${esc(j.title)}">${STATUSES.map((x) => `<option${x === s ? " selected" : ""}>${x}</option>`).join("")}</select></td>
-      <td class="nowrap"><button data-letter="${esc(j.id)}">Letter</button> <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">Apply</a></td>
+      <td class="nowrap"><button data-letter="${esc(j.id)}">Letter</button> <a class="btn primary" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Apply</a></td>
     </tr>`;
   }).join("");
   return `<div class="tablewrap"><table class="grid"><thead><tr>${head}<th class="nosort">Actions</th></tr></thead><tbody>${body}</tbody></table></div>`;
@@ -536,6 +584,8 @@ function filteredJobs() {
     if (filters.location && j.location !== filters.location) return false;
     if (filters.role && j.role_category !== filters.role) return false;
     if (filters.tier && tierOf(j) !== filters.tier) return false;
+    if (filters.verify === "verified_open" && !isVerifiedOpen(j)) return false;
+    if (filters.verify === "unverified" && isVerifiedOpen(j)) return false;
     if (!matchesExpFilter(j, filters.exp)) return false;
     if ((tab === "todo" || tab === "all") && j.score < min) return false;
     if (q) {
@@ -566,35 +616,40 @@ function renderList() {
     const s = statusOf(j), t = tracker[j.id], tier = tierOf(j);
     const desc = j.ai_summary || j.summary || "";
     const skills = (j.required_skills || []).slice(0, 6);
+    const applyHref = applyUrlOf(j);
+    const origHref = safeJobUrl(j.url);
+    const hasDistinctSource = origHref && applyHref && origHref !== applyHref;
     return `<article class="job">
       <div class="score-col">
         <div class="score" style="background:${color(j.score)}" title="${j.ai ? "AI + deterministic score" : "Deterministic keyword score"}">${j.score}</div>
         <div class="tier-lbl">${esc(tier)}</div>
       </div>
       <div>
-        <a class="title" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>
+        <a class="title" href="${esc(applyHref)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>
         <div class="meta">
-          <span class="src">${esc(j.source)}</span>
+          <span class="src">${esc(sourceLabel(j))}</span>
           ${statusBadge(j)}
-          ${j.first_seen === todayStr() ? '<span class="new">NEW</span>' : ""}
+          ${dateBadge(j)}
+          ${isVerifiedNewToday(j) ? '<span class="new">NEW</span>' : ""}
           <strong>${esc(j.company)}</strong>
           ${j.location ? " · " + esc(j.location) : ""}
           ${j.role_category ? " · " + esc(j.role_category) : ""}
-          ${j.employment_type ? " · " + esc(j.employment_type) : ""}
-          ${j.experience ? " · " + esc(j.experience) : ""}
+          · Type: ${esc(j.employment_type || "Unspecified")}
+          · Exp: ${esc(j.experience || "Unspecified")}
           ${j.salary ? " · " + esc(j.salary) : ""}
           · ${esc(postedText(j.posted))}
         </div>
         ${skills.length ? `<div class="meta" style="margin-top:6px;">${skills.map((sk) => `<span class="skill-tag">${esc(sk)}</span>`).join("")}</div>` : ""}
         ${desc ? `<div class="desc">${esc(desc.slice(0, 260))}${desc.length > 260 ? "…" : ""}</div>` : ""}
-        <div class="reason">${j.ai ? "AI fit: " : "Match: "}${esc(j.reason)}</div>
+        <div class="reason">${j.ai ? "AI fit: " : "Match: "}${esc(j.reason)}${j.verification_note ? " · " + esc(j.verification_note) : ""}</div>
         ${j.missing && j.missing.length ? `<div class="missing">Skill gaps: ${esc(j.missing.join(", "))}</div>` : ""}
         ${t && t.applied ? `<div class="missing" style="color:var(--green)">Applied on ${esc(t.applied)}</div>` : ""}
       </div>
       <div class="actions">
         <div class="row">
           <button data-letter="${esc(j.id)}">${j.cover_letter || edits[j.id]?.letter ? "Cover letter" : "Write letter"}</button>
-          <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">Apply</a>
+          <a class="btn primary" href="${esc(applyHref)}" target="_blank" rel="noopener noreferrer">Apply</a>
+          ${hasDistinctSource ? `<a class="btn" href="${esc(origHref)}" target="_blank" rel="noopener noreferrer" title="Original listing URL">Source</a>` : ""}
         </div>
         <select data-id="${esc(j.id)}">${STATUSES.map((x) => `<option${x === s ? " selected" : ""}>${x}</option>`).join("")}</select>
       </div>
@@ -624,7 +679,7 @@ function openLetter(id) {
   $("dEmail").value = e.email ?? j.recruiter_email ?? "";
   $("dSubject").value = e.subject ?? (j.cover_subject || `Application for ${j.title} – Ishaan Bhimajiyani`);
   $("dLetter").value = e.letter ?? j.cover_letter ?? "";
-  $("dApply").href = j.url;
+  $("dApply").href = applyUrlOf(j);
   updateMail();
   $("dlg").showModal();
 }
@@ -798,8 +853,9 @@ $("fSource").addEventListener("change", () => { filters.source = $("fSource").va
 $("fRole").addEventListener("change", () => { filters.role = $("fRole").value; renderAll(); });
 $("fExp").addEventListener("change", () => { filters.exp = $("fExp").value; renderList(); });
 $("fTier").addEventListener("change", () => { filters.tier = $("fTier").value; renderAll(); });
+$("fVerify").addEventListener("change", () => { filters.verify = $("fVerify").value; renderAll(); });
 $("clearFilters").addEventListener("click", () => {
-  filters = { source: "", company: "", location: "", role: "", exp: "", tier: "" };
+  filters = { source: "", company: "", location: "", role: "", exp: "", tier: "", verify: "" };
   $("q").value = "";
   selectedDate = "";
   $("jobDate").value = "";
@@ -912,11 +968,11 @@ fetch("jobs.json", { cache: "no-store" })
     $("minv").value = startMin;
     data.jobs = (Array.isArray(d.jobs) ? d.jobs : [])
       .filter((j) => {
-        if (!j || !safeJobUrl(j.url)) return false;
+        if (!j || !safeJobUrl(j.url) || isNonJobPostUi(j)) return false;
         const age = ageDays(j.posted);
-        return age === null || age <= maxAge;
+        return age === null || age <= maxAge || isVerifiedOpen(j);
       })
-      .map((j) => ({ ...j, url: safeJobUrl(j.url) }));
+      .map((j) => ({ ...j, url: safeJobUrl(j.url), apply_url: safeJobUrl(j.apply_url) }));
     const upd = d.updated_at ? new Date(d.updated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "–";
     $("sub").textContent = `Updated ${upd} IST · auto-updates at ${(d.next_runs_ist || []).join(", ")} · AI: ${d.ai_provider || (d.ai_enabled ? "On" : "Off")}`;
     renderAll();

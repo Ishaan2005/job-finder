@@ -313,7 +313,10 @@ pub async fn fetch_adzuna_india(http: &reqwest::Client) -> SourceOutcome {
         "Design Verification Verilog",
         "FPGA Engineer",
         "Physical Design VLSI",
+        "SoC Design Engineer",
+        "Silicon Validation Engineer",
         "Graduate Engineer Trainee VLSI",
+        "Graduate Apprentice Electronics Semiconductor",
     ];
     let mut candidates = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -429,6 +432,8 @@ pub async fn fetch_jooble_india(http: &reqwest::Client) -> SourceOutcome {
         "RTL Design Engineer",
         "ASIC Verification Verilog",
         "FPGA Physical Design VLSI",
+        "SoC Silicon Validation Engineer",
+        "Graduate Engineer Trainee Apprentice VLSI",
     ];
     let mut candidates = Vec::new();
     let mut seen = std::collections::HashSet::new();

@@ -228,6 +228,25 @@ impl JobStatus {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationStatus {
+    VerifiedOpen,
+    #[default]
+    Unverified,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DateStatus {
+    VerifiedRecent,
+    Older,
+    #[default]
+    DateUnknown,
+    Unverified,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Job {
     pub id: String,
@@ -241,11 +260,19 @@ pub struct Job {
     #[serde(default)]
     pub role_category: String,
     pub url: String,
+    #[serde(default)]
+    pub apply_url: String,
     pub source: String,
+    #[serde(default)]
+    pub secondary_sources: Vec<String>,
     #[serde(default)]
     pub source_id: String,
     #[serde(default)]
+    pub requisition_id: String,
+    #[serde(default)]
     pub posted: String,
+    #[serde(default)]
+    pub date_status: DateStatus,
     #[serde(default)]
     pub summary: String,
     #[serde(default)]
@@ -267,6 +294,12 @@ pub struct Job {
     #[serde(default)]
     pub status: JobStatus,
     #[serde(default)]
+    pub verification_status: VerificationStatus,
+    #[serde(default)]
+    pub verification_note: String,
+    #[serde(default)]
+    pub evidence: String,
+    #[serde(default)]
     pub first_seen: String,
     #[serde(default)]
     pub last_seen: String,
@@ -286,14 +319,42 @@ pub struct JobCandidate {
     pub employment_type: String,
     pub experience: String,
     pub url: String,
+    pub apply_url: String,
     pub source: String,
     pub source_id: String,
+    pub requisition_id: String,
     pub posted: String,
     pub salary: String,
     pub email: String,
     pub summary: String,
+    pub evidence: String,
     pub status: JobStatus,
+    pub authoritative: bool,
     pub skills: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PipelineDiagnostics {
+    #[serde(default)]
+    pub search_results_retrieved: usize,
+    #[serde(default)]
+    pub vacancies_extracted: usize,
+    #[serde(default)]
+    pub non_job_posts_rejected: usize,
+    #[serde(default)]
+    pub invalid_listings_rejected: usize,
+    #[serde(default)]
+    pub expired_listings_rejected: usize,
+    #[serde(default)]
+    pub duplicates_removed: usize,
+    #[serde(default)]
+    pub skill_matched_jobs: usize,
+    #[serde(default)]
+    pub date_verified_jobs: usize,
+    #[serde(default)]
+    pub verified_open_jobs: usize,
+    #[serde(default)]
+    pub unverified_jobs_saved: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -303,6 +364,8 @@ pub struct SourceRunStats {
     pub status: String,
     #[serde(default)]
     pub fetched: usize,
+    #[serde(default)]
+    pub non_job_rejected: usize,
     #[serde(default)]
     pub validated: usize,
     #[serde(default)]
@@ -325,6 +388,8 @@ pub struct RunLog {
     pub total: usize,
     #[serde(default)]
     pub zero_reason: String,
+    #[serde(default)]
+    pub diagnostics: PipelineDiagnostics,
     #[serde(default)]
     pub sources: Vec<SourceRunStats>,
 }
