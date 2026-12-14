@@ -13,7 +13,7 @@ use crate::sources::groq_search::parse_groq_search_json;
 use crate::sources::rss::parse_rss_atom;
 use crate::validation::{validate_job, ValidationResult};
 use crate::verify::verify_job_live;
-use crate::{jobs_data_url, merge_duplicate_job, find_duplicate_index, run_pipeline};
+use crate::{find_duplicate_index, jobs_data_url, merge_duplicate_job, run_pipeline};
 use chrono::{FixedOffset, NaiveDate, TimeZone};
 use std::collections::HashSet;
 use std::io::{Read, Write};
@@ -711,13 +711,17 @@ fn test_2_rejects_linkedin_post_20_rtl_openings() {
             location: "Bengaluru, India".into(),
             url: "https://www.linkedin.com/posts/vlsi-updates_rtl-intern-activity-12345".into(),
             source: "LinkedIn post".into(),
-            summary: "Multiple RTL Design Intern openings across Bengaluru companies. Apply soon.".into(),
+            summary: "Multiple RTL Design Intern openings across Bengaluru companies. Apply soon."
+                .into(),
             status: JobStatus::Uncertain,
             ..Default::default()
         },
         today,
     );
-    assert_eq!(validate_job(&mut post, today, 14), ValidationResult::NonJobPost);
+    assert_eq!(
+        validate_job(&mut post, today, 14),
+        ValidationResult::NonJobPost
+    );
 }
 
 #[test]
@@ -876,7 +880,10 @@ fn test_6_and_7_strict_15_day_window_and_unknown_date_rejection() {
     // Must not invent dates from "apply today" or "indexed on"
     assert_eq!(find_posted("Apply today for RTL Design role"), "");
     assert_eq!(find_posted("Indexed on 2026-12-14 by search engine"), "");
-    assert_eq!(find_posted("Posted today for RTL Design role"), "Posted today");
+    assert_eq!(
+        find_posted("Posted today for RTL Design role"),
+        "Posted today"
+    );
 
     // 1. Job posted today (0 days): accepted
     let mut posted_today = build_job_base(
@@ -1110,7 +1117,8 @@ fn test_8_multi_platform_dedup_prefers_official_url_and_preserves_sources() {
             title: "RTL Design Engineer".into(),
             company: "AMD".into(),
             location: "Bangalore, Karnataka, India".into(),
-            url: "https://www.linkedin.com/jobs/view/rtl-design-engineer-at-amd-4123456789?trk=abc".into(),
+            url: "https://www.linkedin.com/jobs/view/rtl-design-engineer-at-amd-4123456789?trk=abc"
+                .into(),
             source: "LinkedIn".into(),
             requisition_id: "R98765".into(),
             summary: "RTL design with Verilog and SystemVerilog in Bengaluru.".into(),
@@ -1126,7 +1134,8 @@ fn test_8_multi_platform_dedup_prefers_official_url_and_preserves_sources() {
             title: "RTL Design Engineer".into(),
             company: "AMD India Pvt Ltd".into(),
             location: "Bengaluru".into(),
-            url: "https://www.naukri.com/job-listings-rtl-design-engineer-amd-bengaluru-123456".into(),
+            url: "https://www.naukri.com/job-listings-rtl-design-engineer-amd-bengaluru-123456"
+                .into(),
             source: "Naukri".into(),
             summary: "Verilog RTL design role at AMD Bengaluru.".into(),
             status: JobStatus::Uncertain,
@@ -1177,7 +1186,9 @@ fn test_9_rejects_generic_announcements_and_ai_non_vacancies() {
             location: "Bengaluru, India".into(),
             url: "https://www.linkedin.com/posts/semicon_hiring-freshers-111".into(),
             source: "LinkedIn post".into(),
-            summary: "We are hiring VLSI engineers! Comment \"interested\" and drop your resume below.".into(),
+            summary:
+                "We are hiring VLSI engineers! Comment \"interested\" and drop your resume below."
+                    .into(),
             status: JobStatus::Uncertain,
             ..Default::default()
         },
@@ -1275,7 +1286,11 @@ fn test_10_genuine_graduate_apprentice_vacancy() {
     assert_eq!(job.employment_type, "Apprenticeship");
     assert!(is_relevant(&p, &job));
     keyword_score(&p, &mut job);
-    assert!(job.score >= 55, "expected solid score for apprentice, got {}", job.score);
+    assert!(
+        job.score >= 55,
+        "expected solid score for apprentice, got {}",
+        job.score
+    );
 }
 
 #[tokio::test]

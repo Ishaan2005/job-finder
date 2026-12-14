@@ -316,7 +316,10 @@ pub fn source_priority(source: &str, url: &str) -> u8 {
     if s == "linkedin" || s.contains("google alert") || s.contains("rss") {
         return 1;
     }
-    if s.contains("linkedin post") || u.contains("linkedin.com/posts") || u.contains("linkedin.com/feed") {
+    if s.contains("linkedin post")
+        || u.contains("linkedin.com/posts")
+        || u.contains("linkedin.com/feed")
+    {
         return 0;
     }
     2

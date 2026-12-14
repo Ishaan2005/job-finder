@@ -47,12 +47,19 @@ pub fn looks_like_search_listing_page(url: &str) -> bool {
     if (u.contains("naukri.com/")
         && !u.contains("/job-listings-")
         && (u.contains("-jobs-in-") || u.contains("-jobs") || u.contains("/jobs-by-")))
-        || (u.contains("indeed.") && (u.contains("/jobs?") || u.contains("/q-") || u.contains("/jobs-in-")))
-        || (u.contains("glassdoor.") && (u.contains("-srch_") || !u.contains("/job-listing/")) && u.contains("/job/"))
+        || (u.contains("indeed.")
+            && (u.contains("/jobs?") || u.contains("/q-") || u.contains("/jobs-in-")))
+        || (u.contains("glassdoor.")
+            && (u.contains("-srch_") || !u.contains("/job-listing/"))
+            && u.contains("/job/"))
         || ((u.contains("foundit.") || u.contains("monster"))
             && (u.contains("/search") || u.contains("/srp/") || u.contains("-jobs-in-")))
-        || (u.contains("hirist.") && !u.contains("/j/") && (u.contains("/c/") || u.contains("/k/") || u.contains("/search")))
-        || (u.contains("internshala.com/") && u.contains("/internships/") && !u.contains("/internship/detail/"))
+        || (u.contains("hirist.")
+            && !u.contains("/j/")
+            && (u.contains("/c/") || u.contains("/k/") || u.contains("/search")))
+        || (u.contains("internshala.com/")
+            && u.contains("/internships/")
+            && !u.contains("/internship/detail/"))
         || u.contains("ambitionbox.com/")
         || u.contains("shine.com/job-search")
         || u.contains("timesjobs.com/candidate/job-search")
@@ -193,7 +200,11 @@ pub fn detect_non_job_post(title: &str, summary: &str, _url: &str) -> Option<&'s
     // Generic hiring announcement headline with no specific job role
     if matches!(
         tl.as_str(),
-        "hiring freshers" | "urgent hiring" | "immediate hiring" | "hiring engineers" | "hiring vlsi engineers"
+        "hiring freshers"
+            | "urgent hiring"
+            | "immediate hiring"
+            | "hiring engineers"
+            | "hiring vlsi engineers"
     ) {
         return Some("generic hiring announcement without a specific vacancy");
     }
