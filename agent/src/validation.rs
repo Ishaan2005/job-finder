@@ -47,12 +47,19 @@ pub fn looks_like_search_listing_page(url: &str) -> bool {
     if (u.contains("naukri.com/")
         && !u.contains("/job-listings-")
         && (u.contains("-jobs-in-") || u.contains("-jobs") || u.contains("/jobs-by-")))
-        || (u.contains("indeed.") && (u.contains("/jobs?") || u.contains("/q-") || u.contains("/jobs-in-")))
-        || (u.contains("glassdoor.") && (u.contains("-srch_") || !u.contains("/job-listing/")) && u.contains("/job/"))
+        || (u.contains("indeed.")
+            && (u.contains("/jobs?") || u.contains("/q-") || u.contains("/jobs-in-")))
+        || (u.contains("glassdoor.")
+            && (u.contains("-srch_") || !u.contains("/job-listing/"))
+            && u.contains("/job/"))
         || ((u.contains("foundit.") || u.contains("monster"))
             && (u.contains("/search") || u.contains("/srp/") || u.contains("-jobs-in-")))
-        || (u.contains("hirist.") && !u.contains("/j/") && (u.contains("/c/") || u.contains("/k/") || u.contains("/search")))
-        || (u.contains("internshala.com/") && u.contains("/internships/") && !u.contains("/internship/detail/"))
+        || (u.contains("hirist.")
+            && !u.contains("/j/")
+            && (u.contains("/c/") || u.contains("/k/") || u.contains("/search")))
+        || (u.contains("internshala.com/")
+            && u.contains("/internships/")
+            && !u.contains("/internship/detail/"))
         || u.contains("ambitionbox.com/")
         || u.contains("shine.com/job-search")
         || u.contains("timesjobs.com/candidate/job-search")
@@ -193,7 +200,11 @@ pub fn detect_non_job_post(title: &str, summary: &str, _url: &str) -> Option<&'s
     // Generic hiring announcement headline with no specific job role
     if matches!(
         tl.as_str(),
-        "hiring freshers" | "urgent hiring" | "immediate hiring" | "hiring engineers" | "hiring vlsi engineers"
+        "hiring freshers"
+            | "urgent hiring"
+            | "immediate hiring"
+            | "hiring engineers"
+            | "hiring vlsi engineers"
     ) {
         return Some("generic hiring announcement without a specific vacancy");
     }
@@ -331,11 +342,11 @@ pub fn validate_listing_without_date(job: &mut Job) -> ValidationResult {
     if !safe_http_url(&job.url) {
         return ValidationResult::InvalidUrl;
     }
-    if looks_like_search_listing_page(&job.url) {
-        return ValidationResult::SearchOrGenericPage;
-    }
     if is_junk_title(&job.title) {
         return ValidationResult::InvalidTitle;
+    }
+    if looks_like_search_listing_page(&job.url) {
+        return ValidationResult::SearchOrGenericPage;
     }
     if detect_non_job_post(&job.title, &job.summary, &job.url).is_some() {
         return ValidationResult::NonJobPost;
@@ -361,6 +372,7 @@ pub fn validate_listing_without_date(job: &mut Job) -> ValidationResult {
     ValidationResult::Valid
 }
 
+#[cfg(test)]
 pub fn validate_job(job: &mut Job, today: NaiveDate, max_post_age_days: i64) -> ValidationResult {
     let base = validate_listing_without_date(job);
     if base != ValidationResult::Valid {

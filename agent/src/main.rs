@@ -28,9 +28,9 @@ use models::{
 };
 use normalize::{
     build_job_base, dedup_company_req_key, dedup_company_title_location_key,
-    dedup_title_company_key, is_allowed_alert_feed, is_official_job_url, is_safe_https_url,
-    job_id, normalize_city_key, normalize_posted_date, post_age_days, scrub_phone,
-    source_priority, tidy_title,
+    dedup_title_company_key, is_allowed_alert_feed, is_official_job_url, is_safe_https_url, job_id,
+    normalize_city_key, normalize_posted_date, post_age_days, scrub_phone, source_priority,
+    tidy_title,
 };
 use scoring::{is_relevant, keyword_score, match_tier_for_score};
 use sources::{collect_all_sources, SourceOutcome};
@@ -251,12 +251,10 @@ fn merge_duplicate_job(
             &incoming.source,
             &existing.source,
         );
-        if existing.apply_url.is_empty() && !incoming.apply_url.is_empty() {
-            existing.apply_url = incoming.apply_url.clone();
-        } else if !existing.apply_url.is_empty()
-            && !is_official_job_url(&existing.apply_url)
-            && !incoming.apply_url.is_empty()
-            && is_official_job_url(&incoming.apply_url)
+        if !incoming.apply_url.is_empty()
+            && (existing.apply_url.is_empty()
+                || (!is_official_job_url(&existing.apply_url)
+                    && is_official_job_url(&incoming.apply_url)))
         {
             existing.apply_url = incoming.apply_url.clone();
         }
@@ -349,7 +347,9 @@ fn summarize_zero_reason(
         return "Valid recent jobs were rejected by relevance/exclusion filters".into();
     }
     if already_known > 0 {
-        return format!("All {already_known} recent relevant jobs were already known from previous runs");
+        return format!(
+            "All {already_known} recent relevant jobs were already known from previous runs"
+        );
     }
     "No new matching jobs found".into()
 }
@@ -558,9 +558,7 @@ pub async fn run_pipeline(
             if live_checks_done >= MAX_LIVE_CHECKS_PER_RUN {
                 break;
             }
-            if j.source_id.is_empty()
-                && j.status != JobStatus::Expired
-                && j.last_seen != today_str
+            if j.source_id.is_empty() && j.status != JobStatus::Expired && j.last_seen != today_str
             {
                 live_checks_done += 1;
                 verify_job_live(http, j, today_d, max_age, &mut blocked_domains).await;
