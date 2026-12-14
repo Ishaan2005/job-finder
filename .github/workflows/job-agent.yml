@@ -2,12 +2,16 @@ name: Job Agent
 
 # Scheduled four times daily (IST = UTC + 05:30).
 # GitHub scheduled workflows are best-effort and may be delayed or occasionally dropped.
+#on:
+#  schedule:
+#   - cron: "41 4 * * *"   # 10:11 AM IST
+#   - cron: "41 7 * * *"   # 1:11 PM IST
+#   - cron: "41 10 * * *"  # 4:11 PM IST
+#   - cron: "41 14 * * *"  # 8:11 PM IST
 on:
   schedule:
-    - cron: "41 4 * * *"   # 10:11 AM IST
-    - cron: "41 7 * * *"   # 1:11 PM IST
-    - cron: "41 10 * * *"  # 4:11 PM IST
-    - cron: "41 14 * * *"  # 8:11 PM IST
+    - cron: "5 11 * * *"   # 4:35 PM IST (test)
+  workflow_dispatch:
   workflow_dispatch:          # Run workflow button: always runs
 
 permissions:
