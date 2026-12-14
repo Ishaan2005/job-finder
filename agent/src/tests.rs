@@ -106,12 +106,12 @@ fn sample_profile() -> Profile {
         ai: Default::default(),
         dashboard_min_score: 40,
         require_skill_match: true,
-        keep_days: 14,
+        keep_days: 15,
         max_ai_scores_per_run: 10,
         max_cover_letters_per_run: 4,
         min_score_for_cover_letter: 60,
         searches_per_run: 2,
-        max_post_age_days: 14,
+        max_post_age_days: 15,
     }
 }
 
@@ -299,22 +299,43 @@ fn job_validation_rejects_junk_expired_and_foreign_roles() {
     );
     assert_eq!(closed.status, JobStatus::Expired);
 
-    let mut valid = build_job_base(
+    let mut unknown_date = build_job_base(
         JobCandidate {
             title: "RTL Design Intern".into(),
             company: "Tenstorrent".into(),
             location: "Bengaluru, India".into(),
             url: "https://boards.greenhouse.io/tenstorrent/jobs/77".into(),
-            posted: String::new(), // should remain empty, never invented!
+            posted: String::new(), // should remain empty, never invented, and rejected by strict filter!
             summary: "Work on Verilog RTL and verification.".into(),
             status: JobStatus::Active,
             ..Default::default()
         },
         today,
     );
-    assert_eq!(validate_job(&mut valid, today, 14), ValidationResult::Valid);
-    assert_eq!(valid.posted, "");
+    assert_eq!(
+        validate_job(&mut unknown_date, today, 15),
+        ValidationResult::UnknownDate
+    );
+    assert_eq!(unknown_date.posted, "");
+
+    let mut valid = build_job_base(
+        JobCandidate {
+            title: "RTL Design Intern".into(),
+            company: "Tenstorrent".into(),
+            location: "Bengaluru, India".into(),
+            url: "https://boards.greenhouse.io/tenstorrent/jobs/78".into(),
+            posted: "2026-12-08".into(),
+            summary: "Work on Verilog RTL and verification.".into(),
+            status: JobStatus::Active,
+            authoritative: true,
+            ..Default::default()
+        },
+        today,
+    );
+    assert_eq!(validate_job(&mut valid, today, 15), ValidationResult::Valid);
+    assert_eq!(valid.posted, "2026-12-08");
     assert_eq!(valid.status, JobStatus::Active);
+    assert_eq!(valid.date_status, DateStatus::VerifiedRecent);
 }
 
 #[test]
@@ -541,13 +562,13 @@ async fn end_to_end_pipeline_works_without_groq_and_handles_source_failures() {
         "Expected 2 new Indian jobs despite 503/429/no-AI"
     );
 
-    // Old job 999 should be marked Expired because Tenstorrent board succeeded and no longer lists it
-    let old_job = result_db
-        .jobs
-        .iter()
-        .find(|j| j.title == "Old FPGA Intern")
-        .expect("old job retained within keep_days");
-    assert_eq!(old_job.status, JobStatus::Expired);
+    // Old job 999 should be marked Expired because Tenstorrent board succeeded and no longer lists it,
+    // and removed from the active dashboard dataset.
+    assert!(
+        !result_db.jobs.iter().any(|j| j.title == "Old FPGA Intern"),
+        "closed/expired job must be removed from active jobs.json"
+    );
+    assert!(run.diagnostics.expired_listings_rejected >= 1);
 
     // New Tenstorrent job should be active, Strong match, normalized URL (utm stripped)
     let rtl_job = result_db
@@ -849,14 +870,117 @@ async fn test_4_and_5_closed_vacancy_and_inaccessible_page_verification() {
 }
 
 #[test]
-fn test_6_and_7_unknown_date_and_recent_vs_older_verified_jobs() {
-    let today = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+fn test_6_and_7_strict_15_day_window_and_unknown_date_rejection() {
+    let today = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
 
-    // Must not invent dates from "apply today"
+    // Must not invent dates from "apply today" or "indexed on"
     assert_eq!(find_posted("Apply today for RTL Design role"), "");
+    assert_eq!(find_posted("Indexed on 2026-12-14 by search engine"), "");
     assert_eq!(find_posted("Posted today for RTL Design role"), "Posted today");
 
-    // 6. Unknown posting date (verified open vs unverified)
+    // 1. Job posted today (0 days): accepted
+    let mut posted_today = build_job_base(
+        JobCandidate {
+            title: "RTL Design Engineer".into(),
+            company: "Tenstorrent".into(),
+            location: "Bengaluru, India".into(),
+            url: "https://boards.greenhouse.io/tenstorrent/jobs/300".into(),
+            posted: "2026-12-14".into(),
+            summary: "RTL design in Verilog and SystemVerilog.".into(),
+            status: JobStatus::Active,
+            authoritative: true,
+            ..Default::default()
+        },
+        today,
+    );
+    assert_eq!(
+        validate_job(&mut posted_today, today, 15),
+        ValidationResult::Valid
+    );
+    assert_eq!(posted_today.date_status, DateStatus::VerifiedRecent);
+
+    // 2. Job posted 7 days ago: accepted
+    let mut posted_7d = build_job_base(
+        JobCandidate {
+            title: "Design Verification Engineer".into(),
+            company: "Astera Labs".into(),
+            location: "Bengaluru, India".into(),
+            url: "https://boards.greenhouse.io/asteralabs/jobs/307".into(),
+            posted: "7 days ago".into(),
+            summary: "SystemVerilog UVM functional verification.".into(),
+            status: JobStatus::Active,
+            authoritative: true,
+            ..Default::default()
+        },
+        today,
+    );
+    assert_eq!(
+        validate_job(&mut posted_7d, today, 15),
+        ValidationResult::Valid
+    );
+    assert_eq!(posted_7d.posted, "2026-12-07");
+
+    // 3. Job posted exactly 15 days ago: accepted
+    let mut posted_15d = build_job_base(
+        JobCandidate {
+            title: "Physical Design Engineer".into(),
+            company: "Astera Labs".into(),
+            location: "Bengaluru, India".into(),
+            url: "https://boards.greenhouse.io/asteralabs/jobs/315".into(),
+            posted: "2026-11-29".into(), // 15 days before 2026-12-14
+            summary: "STA, floorplanning, and CTS.".into(),
+            status: JobStatus::Active,
+            authoritative: true,
+            ..Default::default()
+        },
+        today,
+    );
+    assert_eq!(
+        validate_job(&mut posted_15d, today, 15),
+        ValidationResult::Valid
+    );
+
+    // 4. Job posted 16 days ago: rejected
+    let mut posted_16d = build_job_base(
+        JobCandidate {
+            title: "SoC Design Engineer".into(),
+            company: "Astera Labs".into(),
+            location: "Bengaluru, India".into(),
+            url: "https://boards.greenhouse.io/asteralabs/jobs/316".into(),
+            posted: "2026-11-28".into(), // 16 days before 2026-12-14
+            summary: "SoC RTL design in Verilog.".into(),
+            status: JobStatus::Active,
+            authoritative: true,
+            ..Default::default()
+        },
+        today,
+    );
+    assert_eq!(
+        validate_job(&mut posted_16d, today, 15),
+        ValidationResult::TooOld
+    );
+
+    // 5. Job posted 30 days ago: rejected
+    let mut posted_30d = build_job_base(
+        JobCandidate {
+            title: "Silicon Validation Engineer".into(),
+            company: "Astera Labs".into(),
+            location: "Bengaluru, India".into(),
+            url: "https://boards.greenhouse.io/asteralabs/jobs/330".into(),
+            posted: "30+ days ago".into(),
+            summary: "Post-silicon validation and Verilog debug.".into(),
+            status: JobStatus::Active,
+            authoritative: true,
+            ..Default::default()
+        },
+        today,
+    );
+    assert_eq!(
+        validate_job(&mut posted_30d, today, 15),
+        ValidationResult::TooOld
+    );
+
+    // 6. Unknown posting date: rejected even if authoritative/active
     let mut unknown_verified = build_job_base(
         JobCandidate {
             title: "FPGA Design Engineer".into(),
@@ -872,91 +996,107 @@ fn test_6_and_7_unknown_date_and_recent_vs_older_verified_jobs() {
         today,
     );
     assert_eq!(
-        validate_job(&mut unknown_verified, today, 14),
-        ValidationResult::Valid
+        validate_job(&mut unknown_verified, today, 15),
+        ValidationResult::UnknownDate
     );
-    assert_eq!(unknown_verified.posted, "");
     assert_eq!(unknown_verified.date_status, DateStatus::DateUnknown);
 
-    let mut unknown_unverified = build_job_base(
+    // 7. Search-index / Google Alert discovery date without actual posting date: rejected
+    let alert_rss = r#"
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <title>RTL Design Engineer - MosChip</title>
+        <link href="https://careers.moschip.com/jobs/rtl-99"/>
+        <published>2026-12-14T08:00:00Z</published>
+        <content type="html">Indexed on 2026-12-14. Verilog and SystemVerilog role in Hyderabad, India.</content>
+      </entry>
+    </feed>"#;
+    let alert_items = parse_rss_atom(alert_rss, true);
+    assert_eq!(alert_items.len(), 1);
+    assert_eq!(alert_items[0].posted, "");
+    let mut alert_job = build_job_base(alert_items[0].clone(), today);
+    assert_eq!(
+        validate_job(&mut alert_job, today, 15),
+        ValidationResult::UnknownDate
+    );
+
+    let groq_indexed_only = r#"{
+        "jobs": [{
+            "classification": "individual_job_vacancy",
+            "evidence": "Official career listing at MosChip Hyderabad",
+            "title": "RTL Design Engineer",
+            "company": "MosChip",
+            "location": "Hyderabad, India",
+            "url": "https://careers.moschip.com/jobs/rtl-99",
+            "posted": "indexed 2026-12-14",
+            "summary": "Verilog and SystemVerilog role."
+        }]
+    }"#;
+    let groq_batch = parse_groq_search_json(groq_indexed_only).unwrap();
+    assert_eq!(groq_batch.accepted[0].posted, "");
+    let mut groq_job = build_job_base(groq_batch.accepted[0].clone(), today);
+    assert_eq!(
+        validate_job(&mut groq_job, today, 15),
+        ValidationResult::UnknownDate
+    );
+
+    // 8. Expired job posted 2 days ago: rejected
+    let mut expired_recent = build_job_base(
         JobCandidate {
-            title: "FPGA Design Engineer".into(),
-            company: "Vicharak".into(),
-            location: "Surat, Gujarat".into(),
-            url: "https://example.org/fpga-1".into(),
-            posted: String::new(),
-            summary: "FPGA design using Vivado and Verilog.".into(),
+            title: "ASIC Design Engineer".into(),
+            company: "CGSemi".into(),
+            location: "Sanand, Gujarat".into(),
+            url: "https://www.cgsemi.com/careers/asic-2".into(),
+            posted: "2 days ago".into(),
+            summary: "Applications are closed. Position has been filled.".into(),
             status: JobStatus::Uncertain,
             ..Default::default()
         },
         today,
     );
     assert_eq!(
-        validate_job(&mut unknown_unverified, today, 14),
-        ValidationResult::Valid
-    );
-    assert_eq!(unknown_unverified.date_status, DateStatus::Unverified);
-
-    // 7a. Valid recent job
-    let mut recent = build_job_base(
-        JobCandidate {
-            title: "SoC Design Engineer".into(),
-            company: "Tenstorrent".into(),
-            location: "Bengaluru, India".into(),
-            url: "https://boards.greenhouse.io/tenstorrent/jobs/333".into(),
-            posted: "2026-12-08".into(),
-            summary: "SoC RTL design in Verilog and SystemVerilog.".into(),
-            status: JobStatus::Active,
-            authoritative: true,
-            ..Default::default()
-        },
-        today,
-    );
-    assert_eq!(validate_job(&mut recent, today, 14), ValidationResult::Valid);
-    assert_eq!(recent.date_status, DateStatus::VerifiedRecent);
-
-    // 7b. Older job independently verified open -> preserved as Older
-    let mut older_open = build_job_base(
-        JobCandidate {
-            title: "Silicon Validation Engineer".into(),
-            company: "Astera Labs".into(),
-            location: "Bengaluru, India".into(),
-            url: "https://boards.greenhouse.io/asteralabs/jobs/444".into(),
-            posted: "2026-11-18".into(), // 22 days old (> 14)
-            summary: "Post-silicon validation and Verilog debug.".into(),
-            status: JobStatus::Active,
-            authoritative: true,
-            ..Default::default()
-        },
-        today,
-    );
-    assert_eq!(
-        validate_job(&mut older_open, today, 14),
-        ValidationResult::Valid
-    );
-    assert_eq!(older_open.date_status, DateStatus::Older);
-    assert_eq!(
-        older_open.verification_status,
-        VerificationStatus::VerifiedOpen
+        validate_job(&mut expired_recent, today, 15),
+        ValidationResult::ExpiredListing
     );
 
-    // 7c. Older unverified job -> rejected as TooOld
-    let mut older_unverified = build_job_base(
+    // 9. Recent individual LinkedIn vacancy: accepted if otherwise valid
+    let mut linkedin_individual = build_job_base(
         JobCandidate {
-            title: "Silicon Validation Engineer".into(),
-            company: "SomeFirm".into(),
+            title: "RTL Design Engineer".into(),
+            company: "AMD".into(),
             location: "Bengaluru, India".into(),
-            url: "https://www.naukri.com/job-listings-silicon-val-123".into(),
-            posted: "2026-11-18".into(),
-            summary: "Post-silicon validation role.".into(),
+            url: "https://www.linkedin.com/jobs/view/rtl-design-engineer-at-amd-4123456789".into(),
+            source: "LinkedIn".into(),
+            posted: "3 days ago".into(),
+            summary: "0-2 years Verilog and SystemVerilog RTL design in Bengaluru.".into(),
             status: JobStatus::Uncertain,
             ..Default::default()
         },
         today,
     );
     assert_eq!(
-        validate_job(&mut older_unverified, today, 14),
-        ValidationResult::TooOld
+        validate_job(&mut linkedin_individual, today, 15),
+        ValidationResult::Valid
+    );
+
+    // 10. Recent generic LinkedIn hiring post: rejected
+    let mut linkedin_generic = build_job_base(
+        JobCandidate {
+            title: "Hiring Freshers".into(),
+            company: "TechRecruit".into(),
+            location: "Bengaluru, India".into(),
+            url: "https://www.linkedin.com/posts/techrecruit_hiring-freshers-today-777".into(),
+            source: "LinkedIn post".into(),
+            posted: "2026-12-14".into(),
+            summary: "We are hiring across VLSI! Comment interested and drop your resume.".into(),
+            status: JobStatus::Uncertain,
+            ..Default::default()
+        },
+        today,
+    );
+    assert_eq!(
+        validate_job(&mut linkedin_generic, today, 15),
+        ValidationResult::NonJobPost
     );
 }
 
@@ -1220,8 +1360,97 @@ async fn test_11_pipeline_diagnostics_tracks_all_stages() {
     assert_eq!(d.expired_listings_rejected, 1);
     assert_eq!(d.duplicates_removed, 1);
     assert_eq!(d.vacancies_extracted, 2);
+    assert_eq!(d.passed_freshness_filter, 2);
+    assert_eq!(d.passed_expiry_validation, 2);
     assert_eq!(d.skill_matched_jobs, 2);
-    assert_eq!(d.date_verified_jobs, 1);
-    assert_eq!(d.verified_open_jobs, 1);
-    assert_eq!(d.unverified_jobs_saved, 0);
+    assert_eq!(d.final_jobs_saved, 1);
+}
+
+#[tokio::test]
+async fn test_12_existing_db_cleanup_purges_old_unknown_expired_and_non_jobs() {
+    let _guard = ENV_LOCK.lock().await;
+    let mock_base = start_mock_http_server(vec![(
+        "/gh/tenstorrent/jobs",
+        200,
+        "application/json",
+        r#"{
+            "jobs": [
+                {
+                    "title": "RTL Design Engineer",
+                    "absolute_url": "https://boards.greenhouse.io/tenstorrent/jobs/701",
+                    "location": {"name": "Bengaluru, India"},
+                    "first_published": "2026-12-10T09:00:00Z",
+                    "content": "<p>Verilog, SystemVerilog, AMBA AXI for 0-2 years.</p>"
+                }
+            ]
+        }"#,
+    )]);
+
+    std::env::set_var("GREENHOUSE_API_BASE", format!("{mock_base}/gh"));
+
+    let mut p = sample_profile();
+    p.greenhouse_boards = vec![GreenhouseBoard {
+        company: "Tenstorrent".into(),
+        board_token: "tenstorrent".into(),
+    }];
+
+    // Seed prev_db with records that MUST be purged: >15 days old, unknown date, and non-job roundup
+    let mut prev_db = Db::default();
+    prev_db.jobs.push(Job {
+        id: job_id("https://example.com/old-16d"),
+        title: "RTL Design Engineer".into(),
+        company: "AMD".into(),
+        location: "Bengaluru".into(),
+        url: "https://example.com/old-16d".into(),
+        source: "Workday".into(),
+        posted: "2026-11-20".into(), // 24 days old (> 15)
+        summary: "Verilog RTL design.".into(),
+        status: JobStatus::Active,
+        verification_status: VerificationStatus::VerifiedOpen,
+        ..Default::default()
+    });
+    prev_db.jobs.push(Job {
+        id: job_id("https://example.com/unknown-date"),
+        title: "ASIC Verification Engineer".into(),
+        company: "Qualcomm".into(),
+        location: "Bengaluru".into(),
+        url: "https://example.com/unknown-date".into(),
+        source: "Company Career Page".into(),
+        posted: String::new(),
+        summary: "SystemVerilog UVM.".into(),
+        status: JobStatus::Active,
+        verification_status: VerificationStatus::VerifiedOpen,
+        ..Default::default()
+    });
+    prev_db.jobs.push(Job {
+        id: job_id("https://www.linkedin.com/posts/roundup-20"),
+        title: "RTL Design Intern Open Positions: 20".into(),
+        company: "VLSI Posts".into(),
+        location: "Bengaluru".into(),
+        url: "https://www.linkedin.com/posts/roundup-20".into(),
+        source: "LinkedIn post".into(),
+        posted: "2026-12-12".into(),
+        summary: "20 open positions in Verilog.".into(),
+        status: JobStatus::Uncertain,
+        ..Default::default()
+    });
+
+    let http = reqwest::Client::builder()
+        .https_only(false)
+        .build()
+        .unwrap();
+    let ist = FixedOffset::east_opt(5 * 3600 + 1800).unwrap();
+    let now_ist = ist.with_ymd_and_hms(2026, 12, 14, 14, 30, 0).unwrap();
+
+    std::env::set_var("DISABLE_LIVE_VERIFY", "1");
+    let db = run_pipeline(&http, &p, prev_db, None, now_ist).await;
+    std::env::remove_var("DISABLE_LIVE_VERIFY");
+    std::env::remove_var("GREENHOUSE_API_BASE");
+
+    assert_eq!(db.jobs.len(), 1);
+    assert_eq!(db.jobs[0].title, "RTL Design Engineer");
+    assert_eq!(db.jobs[0].posted, "2026-12-10");
+    assert_eq!(db.runs[0].diagnostics.final_jobs_saved, 1);
+    assert!(db.runs[0].diagnostics.older_than_max_age_rejected >= 1);
+    assert!(db.runs[0].diagnostics.unknown_date_rejected >= 1);
 }

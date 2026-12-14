@@ -191,10 +191,10 @@ fn default_min_score() -> i64 {
     40
 }
 fn default_max_post_age() -> i64 {
-    14
+    15
 }
 fn default_keep_days() -> i64 {
-    14
+    15
 }
 fn default_searches_per_run() -> usize {
     4
@@ -340,21 +340,25 @@ pub struct PipelineDiagnostics {
     #[serde(default)]
     pub vacancies_extracted: usize,
     #[serde(default)]
+    pub unknown_date_rejected: usize,
+    #[serde(default)]
+    pub older_than_max_age_rejected: usize,
+    #[serde(default)]
+    pub expired_listings_rejected: usize,
+    #[serde(default)]
     pub non_job_posts_rejected: usize,
     #[serde(default)]
     pub invalid_listings_rejected: usize,
     #[serde(default)]
-    pub expired_listings_rejected: usize,
-    #[serde(default)]
     pub duplicates_removed: usize,
+    #[serde(default)]
+    pub passed_freshness_filter: usize,
+    #[serde(default)]
+    pub passed_expiry_validation: usize,
     #[serde(default)]
     pub skill_matched_jobs: usize,
     #[serde(default)]
-    pub date_verified_jobs: usize,
-    #[serde(default)]
-    pub verified_open_jobs: usize,
-    #[serde(default)]
-    pub unverified_jobs_saved: usize,
+    pub final_jobs_saved: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -366,6 +370,10 @@ pub struct SourceRunStats {
     pub fetched: usize,
     #[serde(default)]
     pub non_job_rejected: usize,
+    #[serde(default)]
+    pub unknown_date_rejected: usize,
+    #[serde(default)]
+    pub too_old_rejected: usize,
     #[serde(default)]
     pub validated: usize,
     #[serde(default)]

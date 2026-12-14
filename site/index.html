@@ -201,7 +201,7 @@
       <input type="text" id="q" placeholder="Search job title, company, location, or skill (e.g. Verilog, RTL, AMD)…">
       <label>Posted on <input type="date" id="jobDate" aria-label="Show jobs posted on this date"></label>
       <button id="today" type="button">Today</button>
-      <button id="allDates" type="button">Last 14 days</button>
+      <button id="allDates" type="button">Last 15 days</button>
       <label>Min score <input type="number" id="minv" min="0" max="100" step="1" value="40" aria-label="Minimum score"> <input type="range" id="min" min="0" max="100" step="1" value="40" aria-label="Minimum score slider"></label>
     </div>
     <div class="filter-row">
@@ -317,12 +317,13 @@ let filters = { source: "", company: "", location: "", role: "", exp: "", tier: 
 const isVerifiedOpen = (j) => (j.verification_status || "").toLowerCase() === "verified_open" || (j.status || "").toLowerCase() === "active";
 const isClosedJob = (j) => (j.verification_status || "").toLowerCase() === "closed" || (j.status || "").toLowerCase() === "expired";
 const isVerifiedRecent = (j) => {
-  if (j.date_status === "verified_recent") return true;
-  if (j.date_status === "older" || j.date_status === "date_unknown" || j.date_status === "unverified") return false;
   const a = ageDays(j.posted);
-  return a !== null && a <= (data.max_post_age_days || 14);
+  return a !== null && a <= (data.max_post_age_days || 15);
 };
-const isVerifiedNewToday = (j) => j.first_seen === todayStr() && isVerifiedOpen(j) && isVerifiedRecent(j);
+const isNewPosting = (j) => {
+  const a = ageDays(j.posted);
+  return a !== null && a <= 2 && a <= (data.max_post_age_days || 15) && !isClosedJob(j);
+};
 const applyUrlOf = (j) => safeJobUrl(j.apply_url) || safeJobUrl(j.url);
 const isNonJobPostUi = (j) => {
   const u = (j.url || "").toLowerCase();
@@ -334,9 +335,38 @@ const isNonJobPostUi = (j) => {
   return false;
 };
 
-const jobDay = (j) => (/^\d{4}-\d{2}-\d{2}/.test(j.posted || "") ? j.posted.slice(0, 10) : j.first_seen || "");
+const snapshotTrackedJob = (j) => j ? ({
+  id: j.id,
+  title: j.title,
+  company: j.company,
+  location: j.location,
+  url: j.url,
+  apply_url: j.apply_url,
+  source: j.source,
+  secondary_sources: j.secondary_sources || [],
+  posted: j.posted,
+  role_category: j.role_category,
+  employment_type: j.employment_type,
+  experience: j.experience,
+  score: j.score,
+  match_tier: j.match_tier,
+  status: j.status,
+  verification_status: j.verification_status,
+  date_status: j.date_status,
+  summary: (j.ai_summary || j.summary || "").slice(0, 260),
+  reason: j.reason || "",
+}) : undefined;
+
+const jobDay = (j) => (/^\d{4}-\d{2}-\d{2}/.test(j.posted || "") ? j.posted.slice(0, 10) : "");
 const jobsForSelectedDate = () => (selectedDate ? data.jobs.filter((j) => jobDay(j) === selectedDate) : data.jobs);
-const jobsForTab = (t) => (t === "todo" || t === "all" ? jobsForSelectedDate() : data.jobs);
+const jobsForTab = (t) => {
+  if (t === "todo" || t === "all") return jobsForSelectedDate();
+  const activeIds = new Set(data.jobs.map((j) => j.id));
+  const archived = Object.entries(tracker)
+    .filter(([id, tr]) => tr && tr.s === t && !activeIds.has(id) && tr.job && safeJobUrl(tr.job.url))
+    .map(([, tr]) => ({ ...tr.job, _trackedHistory: true }));
+  return [...data.jobs, ...archived];
+};
 
 function migrateTracker(raw) {
   const out = {};
@@ -395,10 +425,10 @@ function renderStats() {
   const count = (fn) => jobs.filter(fn).length;
   const all = Object.values(tracker);
   const tcount = (fn) => all.filter(fn).length;
-  const newToday = data.jobs.filter(isVerifiedNewToday).length;
+  const newToday = data.jobs.filter((j) => ageDays(j.posted) === 0).length;
   const items = [
     ["all", "Total jobs", data.jobs.length, "var(--navy)"],
-    ["today", "Verified new", newToday, "var(--blue)"],
+    ["today", "Posted today", newToday, "var(--blue)"],
     ["todo", "To apply", count((j) => ["New", "Saved"].includes(statusOf(j))), "var(--amber)"],
     ["Saved", "Saved", tcount((t) => t.s === "Saved"), "#0284c7"],
     ["Applied", "Applied", tcount((t) => !!t.applied || t.s === "Applied"), "var(--green)"],
@@ -491,7 +521,7 @@ function renderRuns() {
       return `<span class="badge ${cls}" title="${esc(title)}">${esc(s.source)}: ${s.status}${s.status === "ok" ? ` (${s.new_jobs}/${s.fetched})` : ""}</span>`;
     }).join("");
     const dg = r.diagnostics;
-    const diagLine = dg ? `<div class="reason" style="margin:4px 0 6px;">Stages: retrieved ${dg.search_results_retrieved || 0} · extracted ${dg.vacancies_extracted || 0} · non-job rejected ${dg.non_job_posts_rejected || 0} · invalid ${dg.invalid_listings_rejected || 0} · expired ${dg.expired_listings_rejected || 0} · deduped ${dg.duplicates_removed || 0} · matched ${dg.skill_matched_jobs || 0} · date-verified ${dg.date_verified_jobs || 0} · verified-open ${dg.verified_open_jobs || 0} · unverified ${dg.unverified_jobs_saved || 0}</div>` : "";
+    const diagLine = dg ? `<div class="reason" style="margin:4px 0 6px;">Stages: retrieved ${dg.search_results_retrieved || 0} · extracted ${dg.vacancies_extracted || 0} · unknown-date ${dg.unknown_date_rejected || 0} · >15d ${dg.older_than_max_age_rejected || 0} · expired ${dg.expired_listings_rejected || 0} · non-job ${dg.non_job_posts_rejected || 0} · deduped ${dg.duplicates_removed || 0} · passed-15d ${dg.passed_freshness_filter || 0} · passed-expiry ${dg.passed_expiry_validation || 0} · saved ${dg.final_jobs_saved ?? r.total}</div>` : "";
     return `<div class="run-item">
       <div class="run-head">
         <span>${esc(r.at)} IST</span>
@@ -531,12 +561,15 @@ function statusBadge(j) {
 }
 
 function dateBadge(j) {
-  const ds = (j.date_status || "").toLowerCase();
-  if (ds === "verified_recent" || (!ds && isVerifiedRecent(j))) {
-    return '<span class="badge b-recent" title="Posting date established within freshness window">Recently Posted</span>';
+  const a = ageDays(j.posted);
+  if (j._trackedHistory) {
+    return '<span class="badge b-unknown" title="Preserved in your personal application history">Tracked history</span>';
   }
-  if (ds === "older" || (ageDays(j.posted) !== null && ageDays(j.posted) > (data.max_post_age_days || 14))) {
-    return '<span class="badge b-older" title="Older posting independently verified open">Older but Open</span>';
+  if (a !== null && a <= (data.max_post_age_days || 15)) {
+    return '<span class="badge b-recent" title="Posting date established within 15-day window">Recently Posted</span>';
+  }
+  if (a !== null) {
+    return '<span class="badge b-older" title="Older than 15 days">Older</span>';
   }
   return '<span class="badge b-unknown" title="No reliable posting date available">Date Unknown</span>';
 }
@@ -558,7 +591,7 @@ function tableHtml(jobs) {
     return `<tr>
       <td class="nowrap" title="${esc(j.posted || "Date Unknown")}">${a === null ? "Date Unknown" : a === 0 ? "Today" : a === 1 ? "Yesterday" : a + "d ago"}<br>${dateBadge(j)}</td>
       <td><span class="sc" style="background:${color(j.score)}">${j.score}</span><br><small style="color:var(--muted)">${esc(tierOf(j))}</small></td>
-      <td><a class="tt" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>${isVerifiedNewToday(j) ? ' <span class="new">NEW</span>' : ""} ${statusBadge(j)}<br><small style="color:var(--muted)">${esc(j.employment_type || "Type unspecified")} · ${esc(j.experience || "Exp unspecified")}</small></td>
+      <td><a class="tt" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(j.title)}</a>${isNewPosting(j) ? ' <span class="new">NEW</span>' : ""} ${statusBadge(j)}<br><small style="color:var(--muted)">${esc(j.employment_type || "Type unspecified")} · ${esc(j.experience || "Exp unspecified")}</small></td>
       <td>${esc(j.company)}</td>
       <td>${esc(j.location || "—")}</td>
       <td>${esc(j.role_category || "—")}</td>
@@ -605,7 +638,7 @@ function filteredJobs() {
 function renderList() {
   const jobs = filteredJobs();
   if (!jobs.length) {
-    $("list").innerHTML = `<div class="empty">No matching jobs for current filters. Try clicking <b>Last 14 days</b>, lowering <b>Min score</b>, or clicking <b>Reset filters</b>.</div>`;
+    $("list").innerHTML = `<div class="empty">No matching jobs for current filters. Try clicking <b>Last ${data.max_post_age_days || 15} days</b>, lowering <b>Min score</b>, or clicking <b>Reset filters</b>.</div>`;
     return;
   }
   if (view === "table") {
@@ -630,7 +663,7 @@ function renderList() {
           <span class="src">${esc(sourceLabel(j))}</span>
           ${statusBadge(j)}
           ${dateBadge(j)}
-          ${isVerifiedNewToday(j) ? '<span class="new">NEW</span>' : ""}
+          ${isNewPosting(j) ? '<span class="new">NEW</span>' : ""}
           <strong>${esc(j.company)}</strong>
           ${j.location ? " · " + esc(j.location) : ""}
           ${j.role_category ? " · " + esc(j.role_category) : ""}
@@ -670,7 +703,7 @@ function renderAll() {
 // ---------- Cover letter dialog ----------
 let current = null;
 function openLetter(id) {
-  const j = data.jobs.find((x) => x.id === id);
+  const j = data.jobs.find((x) => x.id === id) || tracker[id]?.job;
   if (!j) return;
   current = j;
   const e = edits[id] || {};
@@ -912,11 +945,13 @@ syncView();
 $("list").addEventListener("change", (e) => {
   if (e.target.tagName !== "SELECT") return;
   const id = e.target.dataset.id, s = e.target.value, prev = tracker[id] || {};
+  const jobObj = data.jobs.find((x) => x.id === id) || prev.job;
   tracker[id] = {
     s,
     at: todayStr(),
     ts: Date.now(),
     applied: prev.applied || (["Applied", "Interview", "Offer"].includes(s) ? todayStr() : undefined),
+    job: snapshotTrackedJob(jobObj),
   };
   if (s === "New") delete tracker[id];
   save();
@@ -957,7 +992,7 @@ fetch("jobs.json", { cache: "no-store" })
   .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
   .then(async (d) => {
     data = d;
-    const maxAge = d.max_post_age_days || 14;
+    const maxAge = d.max_post_age_days || 15;
     $("jobDate").min = new Date(Date.now() - maxAge * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     $("allDates").textContent = `Last ${maxAge} days`;
     $("allDates").title = `Show every job posted in the last ${maxAge} days`;
@@ -966,11 +1001,21 @@ fetch("jobs.json", { cache: "no-store" })
     const startMin = savedMin !== null ? +savedMin : (d.dashboard_min_score ?? 40);
     $("min").value = startMin;
     $("minv").value = startMin;
-    data.jobs = (Array.isArray(d.jobs) ? d.jobs : [])
+    const rawJobs = Array.isArray(d.jobs) ? d.jobs : [];
+    // Backfill snapshots for jobs already tracked by the user before filtering expired/old jobs
+    let backfilled = false;
+    for (const j of rawJobs) {
+      if (j && j.id && tracker[j.id] && !tracker[j.id].job && safeJobUrl(j.url)) {
+        tracker[j.id].job = snapshotTrackedJob({ ...j, url: safeJobUrl(j.url), apply_url: safeJobUrl(j.apply_url) });
+        backfilled = true;
+      }
+    }
+    if (backfilled) save(false);
+    data.jobs = rawJobs
       .filter((j) => {
-        if (!j || !safeJobUrl(j.url) || isNonJobPostUi(j)) return false;
+        if (!j || !safeJobUrl(j.url) || isNonJobPostUi(j) || isClosedJob(j)) return false;
         const age = ageDays(j.posted);
-        return age === null || age <= maxAge || isVerifiedOpen(j);
+        return age !== null && age <= maxAge;
       })
       .map((j) => ({ ...j, url: safeJobUrl(j.url), apply_url: safeJobUrl(j.apply_url) }));
     const upd = d.updated_at ? new Date(d.updated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "–";

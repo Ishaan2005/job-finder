@@ -68,8 +68,12 @@ fn is_login_or_block_redirect(url: &str) -> bool {
         || u.contains("captcha")
 }
 
-fn extract_page_metadata(html: &str, today: NaiveDate) -> PageMetadata {
+fn extract_page_metadata(html: &str, url: &str, today: NaiveDate) -> PageMetadata {
     let mut meta = PageMetadata::default();
+    let is_linkedin_post = {
+        let u = url.to_lowercase();
+        u.contains("linkedin.com/posts") || u.contains("linkedin.com/feed")
+    };
     let script_re =
         Regex::new(r#"(?is)<script[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script>"#)
             .unwrap();
@@ -136,7 +140,8 @@ fn extract_page_metadata(html: &str, today: NaiveDate) -> PageMetadata {
         }
     }
 
-    if meta.posted.is_empty() {
+    // Do not treat social post article:published_time as the vacancy's posting date
+    if meta.posted.is_empty() && !is_linkedin_post {
         let meta_date_re = Regex::new(
             r#"(?is)<meta[^>]+(?:name|property)=["'](?:datePosted|publish_date|article:published_time|og:article:published_time)["'][^>]+content=["']([^"']+)["']"#,
         )
@@ -146,7 +151,7 @@ fn extract_page_metadata(html: &str, today: NaiveDate) -> PageMetadata {
         }
     }
 
-    if meta.posted.is_empty() {
+    if meta.posted.is_empty() && !is_linkedin_post {
         let time_re = Regex::new(r#"(?is)<time[^>]+datetime=["']([^"']+)["']"#).unwrap();
         if let Some(c) = time_re.captures(html) {
             meta.posted = normalize_posted_date(&c[1], today);
@@ -319,7 +324,7 @@ pub async fn check_single_url(
         );
     }
 
-    let meta = extract_page_metadata(&body, today);
+    let meta = extract_page_metadata(&body, &final_url, today);
     if meta.valid_through_expired {
         return (
             PageCheckOutcome::Closed,
@@ -401,7 +406,7 @@ pub async fn verify_job_live(
                 job.status = JobStatus::Active;
                 job.verification_status = VerificationStatus::VerifiedOpen;
                 job.verification_note = note;
-                refresh_date_and_freshness(job, today, max_post_age_days);
+                let _ = refresh_date_and_freshness(job, today, max_post_age_days);
                 return;
             }
             PageCheckOutcome::Inaccessible => {
@@ -419,5 +424,5 @@ pub async fn verify_job_live(
     } else {
         any_inaccessible_note
     };
-    refresh_date_and_freshness(job, today, max_post_age_days);
+    let _ = refresh_date_and_freshness(job, today, max_post_age_days);
 }

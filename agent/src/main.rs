@@ -20,11 +20,11 @@ mod tests;
 
 use ai::{env, read_limited_body, AiClient};
 use anyhow::{anyhow, Result};
-use chrono::{DateTime, Datelike, Duration, FixedOffset, Timelike, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, Timelike, Utc};
 use chrono_tz::Asia::Kolkata;
 use models::{
-    DateStatus, Db, Job, JobStatus, PipelineDiagnostics, Profile, RunLog, SourceRunStats,
-    VerificationStatus, MAX_ALERT_FEEDS, MAX_DB_BYTES,
+    Db, Job, JobStatus, PipelineDiagnostics, Profile, RunLog, SourceRunStats, VerificationStatus,
+    MAX_ALERT_FEEDS, MAX_DB_BYTES,
 };
 use normalize::{
     build_job_base, dedup_company_req_key, dedup_company_title_location_key,
@@ -36,7 +36,11 @@ use scoring::{is_relevant, keyword_score, match_tier_for_score};
 use sources::{collect_all_sources, SourceOutcome};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration as StdDuration;
-use validation::{refresh_date_and_freshness, validate_job, ValidationResult};
+use validation::{
+    detect_non_job_post, has_closed_signal, has_missing_or_generic_company, is_junk_title,
+    is_valid_linkedin_result, looks_like_search_listing_page, refresh_date_and_freshness,
+    validate_listing_without_date, ValidationResult,
+};
 use verify::verify_job_live;
 
 fn jobs_data_url(value: &str) -> Option<reqwest::Url> {
@@ -307,12 +311,10 @@ fn needs_ai_classification(job: &Job) -> bool {
 }
 
 fn summarize_zero_reason(
-    total_raw: usize,
-    total_validated: usize,
-    total_relevant: usize,
+    diag: &PipelineDiagnostics,
     new_count: usize,
     already_known: usize,
-    total_expired: usize,
+    max_age: i64,
     stats: &[SourceRunStats],
 ) -> String {
     if new_count > 0 {
@@ -331,24 +333,23 @@ fn summarize_zero_reason(
         }
         return "Sources unavailable or returned errors".into();
     }
-    if total_raw == 0 {
+    if diag.search_results_retrieved == 0 {
         return "No results returned by sources".into();
     }
-    if total_validated == 0 {
-        if total_expired > 0 {
-            return format!(
-                "All {total_expired} fetched listings were expired or older than max post age"
-            );
-        }
-        return format!("All {total_raw} fetched listings were rejected by validation (non-India location, invalid URL/title, or search pages)");
-    }
-    if total_relevant == 0 {
+    if diag.passed_freshness_filter == 0 {
         return format!(
-            "{total_validated} valid jobs were rejected by relevance/exclusion filters"
+            "No listings passed the strict {max_age}-day posting-date & expiry filter (unknown_date={}, older_than_{max_age}d={}, expired={}, non_job={})",
+            diag.unknown_date_rejected,
+            diag.older_than_max_age_rejected,
+            diag.expired_listings_rejected,
+            diag.non_job_posts_rejected
         );
     }
+    if diag.skill_matched_jobs == 0 {
+        return "Valid recent jobs were rejected by relevance/exclusion filters".into();
+    }
     if already_known > 0 {
-        return format!("All {already_known} relevant jobs were already known from previous runs");
+        return format!("All {already_known} recent relevant jobs were already known from previous runs");
     }
     "No new matching jobs found".into()
 }
@@ -364,8 +365,9 @@ pub async fn run_pipeline(
     let today_str = today_d.format("%Y-%m-%d").to_string();
     let slot = current_slot(now_ist);
     let day_ordinal = now_ist.ordinal() as usize;
+    let max_age = p.max_post_age_days;
 
-    println!("Running discovery for {today_str} (slot {slot})...");
+    println!("Running discovery for {today_str} IST (slot {slot}, strict max_post_age_days={max_age})...");
     let outcomes: Vec<SourceOutcome> =
         collect_all_sources(http, p, ai, &today_str, slot, day_ordinal).await;
 
@@ -407,14 +409,14 @@ pub async fn run_pipeline(
                 }
             }
 
-            match validate_job(&mut job, today_d, p.max_post_age_days) {
+            match validate_listing_without_date(&mut job) {
                 ValidationResult::Valid => {}
                 ValidationResult::NonJobPost | ValidationResult::SearchOrGenericPage => {
                     st.non_job_rejected += 1;
                     diag.non_job_posts_rejected += 1;
                     continue;
                 }
-                ValidationResult::ExpiredListing | ValidationResult::TooOld => {
+                ValidationResult::ExpiredListing => {
                     st.expired += 1;
                     diag.expired_listings_rejected += 1;
                     continue;
@@ -422,7 +424,9 @@ pub async fn run_pipeline(
                 ValidationResult::InvalidUrl
                 | ValidationResult::InvalidTitle
                 | ValidationResult::InvalidListing
-                | ValidationResult::NonIndiaLocation => {
+                | ValidationResult::NonIndiaLocation
+                | ValidationResult::UnknownDate
+                | ValidationResult::TooOld => {
                     diag.invalid_listings_rejected += 1;
                     continue;
                 }
@@ -447,8 +451,24 @@ pub async fn run_pipeline(
                 }
             }
 
+            diag.vacancies_extracted += 1;
+
+            // Fast-path reject already-known older postings or authoritative boards missing a date
+            match post_age_days(&job.posted, today_d) {
+                Some(age) if age > max_age => {
+                    st.too_old_rejected += 1;
+                    diag.older_than_max_age_rejected += 1;
+                    continue;
+                }
+                None if is_authoritative || skip_live_verify => {
+                    st.unknown_date_rejected += 1;
+                    diag.unknown_date_rejected += 1;
+                    continue;
+                }
+                _ => {}
+            }
+
             if !is_relevant(p, &job) {
-                diag.vacancies_extracted += 1;
                 continue;
             }
 
@@ -456,14 +476,7 @@ pub async fn run_pipeline(
             if !is_authoritative && !skip_live_verify && live_checks_done < MAX_LIVE_CHECKS_PER_RUN
             {
                 live_checks_done += 1;
-                verify_job_live(
-                    http,
-                    &mut job,
-                    today_d,
-                    p.max_post_age_days,
-                    &mut blocked_domains,
-                )
-                .await;
+                verify_job_live(http, &mut job, today_d, max_age, &mut blocked_domains).await;
                 if job.status == JobStatus::Expired
                     || job.verification_status == VerificationStatus::Closed
                 {
@@ -471,16 +484,26 @@ pub async fn run_pipeline(
                     diag.expired_listings_rejected += 1;
                     continue;
                 }
-                if !refresh_date_and_freshness(&mut job, today_d, p.max_post_age_days) {
-                    st.expired += 1;
-                    diag.expired_listings_rejected += 1;
-                    continue;
-                }
-            } else {
-                refresh_date_and_freshness(&mut job, today_d, p.max_post_age_days);
             }
 
-            diag.vacancies_extracted += 1;
+            // Central strict 15-day posting-date & freshness filter (no source may bypass)
+            match refresh_date_and_freshness(&mut job, today_d, max_age) {
+                ValidationResult::Valid => {
+                    diag.passed_freshness_filter += 1;
+                    diag.passed_expiry_validation += 1;
+                }
+                ValidationResult::TooOld => {
+                    st.too_old_rejected += 1;
+                    diag.older_than_max_age_rejected += 1;
+                    continue;
+                }
+                _ => {
+                    st.unknown_date_rejected += 1;
+                    diag.unknown_date_rejected += 1;
+                    continue;
+                }
+            }
+
             st.validated += 1;
             st.relevant += 1;
             diag.skill_matched_jobs += 1;
@@ -529,7 +552,7 @@ pub async fn run_pipeline(
         println!("Marked {marked_expired} closed ATS listings as expired");
     }
 
-    // Re-verify a bounded batch of older non-ATS jobs still in db.jobs
+    // Re-verify a bounded batch of existing non-ATS jobs in db.jobs
     if !skip_live_verify {
         for j in db.jobs.iter_mut() {
             if live_checks_done >= MAX_LIVE_CHECKS_PER_RUN {
@@ -540,14 +563,7 @@ pub async fn run_pipeline(
                 && j.last_seen != today_str
             {
                 live_checks_done += 1;
-                verify_job_live(
-                    http,
-                    j,
-                    today_d,
-                    p.max_post_age_days,
-                    &mut blocked_domains,
-                )
-                .await;
+                verify_job_live(http, j, today_d, max_age, &mut blocked_domains).await;
                 if j.status == JobStatus::Expired {
                     diag.expired_listings_rejected += 1;
                 }
@@ -559,28 +575,45 @@ pub async fn run_pipeline(
     let new_count = fresh.len();
     db.jobs.extend(fresh);
 
-    // Refresh deterministic scores, normalization, and date statuses
+    // Strictly clean up existing db.jobs: remove >15 days, unknown date, expired, or non-job records
+    db.jobs.retain(|j| {
+        if j.status == JobStatus::Expired || j.verification_status == VerificationStatus::Closed {
+            return false;
+        }
+        let Some(age) = post_age_days(&j.posted, today_d) else {
+            diag.unknown_date_rejected += 1;
+            return false;
+        };
+        if age > max_age {
+            diag.older_than_max_age_rejected += 1;
+            return false;
+        }
+        let valid_structure = !looks_like_search_listing_page(&j.url)
+            && !is_junk_title(&j.title)
+            && detect_non_job_post(&j.title, &j.summary, &j.url).is_none()
+            && !has_closed_signal(&j.title, &j.summary)
+            && !has_missing_or_generic_company(&j.company)
+            && is_valid_linkedin_result(j);
+
+        valid_structure && is_relevant(p, j)
+    });
+
+    // Refresh deterministic scores, normalization, and date statuses after cleanup
     for j in db.jobs.iter_mut() {
         let (t, c) = tidy_title(&j.title, &j.company);
         j.title = t;
         if !c.is_empty() && !c.eq_ignore_ascii_case("unknown") {
             j.company = c;
         }
-        if !j.posted.is_empty() {
-            let norm_p = normalize_posted_date(&j.posted, today_d);
-            if !norm_p.is_empty() {
-                j.posted = norm_p;
-            }
+        let norm_p = normalize_posted_date(&j.posted, today_d);
+        if !norm_p.is_empty() {
+            j.posted = norm_p;
         }
         if j.status == JobStatus::Active && j.verification_status == VerificationStatus::Unverified
         {
             j.verification_status = VerificationStatus::VerifiedOpen;
-        } else if j.status == JobStatus::Expired
-            && j.verification_status != VerificationStatus::Closed
-        {
-            j.verification_status = VerificationStatus::Closed;
         }
-        refresh_date_and_freshness(j, today_d, p.max_post_age_days);
+        let _ = refresh_date_and_freshness(j, today_d, max_age);
         if !j.ai {
             keyword_score(p, j);
         } else {
@@ -653,33 +686,6 @@ pub async fn run_pipeline(
         println!("Cover letters generated: {letters}");
     }
 
-    // Prune jobs outside keep_days / max_post_age_days (preserving verified-open older jobs)
-    // and purge any legacy non-job posts or search pages from previous DBs.
-    let cutoff = (now_ist - Duration::days(p.keep_days))
-        .format("%Y-%m-%d")
-        .to_string();
-    let max_age = p.max_post_age_days;
-    db.jobs.retain(|j| {
-        let verified_open = j.verification_status == VerificationStatus::VerifiedOpen
-            || j.status == JobStatus::Active;
-        let age_ok = match post_age_days(&j.posted, today_d) {
-            Some(a) if a <= max_age => true,
-            Some(a) if verified_open && a <= max_age.max(14) * 4 => true,
-            Some(_) => false,
-            None => true,
-        };
-        let not_junk_or_roundup =
-            validation::detect_non_job_post(&j.title, &j.summary, &j.url).is_none()
-                && !validation::looks_like_search_listing_page(&j.url)
-                && !validation::is_junk_title(&j.title)
-                && validation::is_valid_linkedin_result(j);
-
-        (j.first_seen.is_empty() || j.first_seen >= cutoff || verified_open)
-            && age_ok
-            && not_junk_or_roundup
-            && is_relevant(p, j)
-    });
-
     if p.phone.trim().is_empty() {
         for j in db.jobs.iter_mut() {
             let cleaned = scrub_phone(&j.cover_letter);
@@ -690,49 +696,39 @@ pub async fn run_pipeline(
     }
 
     db.jobs.sort_by(|a, b| {
-        b.first_seen
-            .cmp(&a.first_seen)
+        b.posted
+            .cmp(&a.posted)
             .then(b.score.cmp(&a.score))
             .then(a.title.cmp(&b.title))
     });
 
+    diag.final_jobs_saved = db.jobs.len();
+
     for j in &db.jobs {
-        if j.status == JobStatus::Expired || j.verification_status == VerificationStatus::Closed {
-            continue;
-        }
-        if matches!(j.date_status, DateStatus::VerifiedRecent | DateStatus::Older) {
-            diag.date_verified_jobs += 1;
-        }
-        if j.verification_status == VerificationStatus::VerifiedOpen {
-            diag.verified_open_jobs += 1;
-        } else if j.verification_status == VerificationStatus::Unverified {
-            diag.unverified_jobs_saved += 1;
-        }
+        let age = post_age_days(&j.posted, today_d).unwrap_or(0);
+        println!(
+            "  Accepted: \"{}\" @ {} | posted={} ({}d ago) | verify={:?}",
+            j.title, j.company, j.posted, age, j.verification_status
+        );
     }
 
     println!(
-        "Pipeline diagnostics: retrieved={} extracted={} non_job_rejected={} invalid_rejected={} expired_rejected={} duplicates_removed={} skill_matched={} date_verified={} verified_open={} unverified_saved={}",
+        "Pipeline diagnostics: retrieved={} extracted={} unknown_date_rejected={} older_than_{}d_rejected={} expired_rejected={} non_job_rejected={} invalid_rejected={} duplicates_removed={} passed_freshness={} passed_expiry={} final_saved={}",
         diag.search_results_retrieved,
         diag.vacancies_extracted,
+        diag.unknown_date_rejected,
+        max_age,
+        diag.older_than_max_age_rejected,
+        diag.expired_listings_rejected,
         diag.non_job_posts_rejected,
         diag.invalid_listings_rejected,
-        diag.expired_listings_rejected,
         diag.duplicates_removed,
-        diag.skill_matched_jobs,
-        diag.date_verified_jobs,
-        diag.verified_open_jobs,
-        diag.unverified_jobs_saved
+        diag.passed_freshness_filter,
+        diag.passed_expiry_validation,
+        diag.final_jobs_saved
     );
 
-    let zero_reason = summarize_zero_reason(
-        diag.search_results_retrieved,
-        diag.vacancies_extracted,
-        diag.skill_matched_jobs,
-        new_count,
-        total_known,
-        diag.expired_listings_rejected,
-        &source_stats,
-    );
+    let zero_reason = summarize_zero_reason(&diag, new_count, total_known, max_age, &source_stats);
 
     db.runs.push(RunLog {
         at: now_ist.format("%Y-%m-%d %H:%M").to_string(),

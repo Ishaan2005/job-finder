@@ -58,7 +58,10 @@ pub fn parse_rss_atom(xml: &str, is_google_alert: bool) -> Vec<JobCandidate> {
         .find(|d| !d.trim().is_empty())
         .unwrap_or_default();
 
-        let posted = if !date_txt.trim().is_empty() {
+        // For Google Alerts, <published>/<updated> is the alert/index timestamp, not the job's original posting date.
+        let posted = if is_google_alert {
+            find_posted(&summary)
+        } else if !date_txt.trim().is_empty() {
             date_txt.trim().to_string()
         } else {
             find_posted(&summary)

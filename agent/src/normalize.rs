@@ -649,14 +649,24 @@ pub fn parse_date_to_ist(raw: &str) -> Option<NaiveDate> {
     None
 }
 
-/// How many days ago a job was posted. Returns `None` when unknown.
+/// How many days ago a job was posted. Returns `None` when unknown, ambiguous, or invalid.
 pub fn post_age_days(posted: &str, today: NaiveDate) -> Option<i64> {
     let t = posted.trim().to_lowercase();
-    if t.is_empty() {
+    if t.is_empty()
+        || matches!(
+            t.as_str(),
+            "unknown" | "date unknown" | "n/a" | "na" | "none" | "tbd"
+        )
+    {
         return None;
     }
     if let Some(d) = parse_date_to_ist(&t) {
-        return Some((today - d).num_days().max(0));
+        let diff = (today - d).num_days();
+        if diff < -2 {
+            // Reject obviously bogus far-future dates rather than clamping to 0
+            return None;
+        }
+        return Some(diff.max(0));
     }
     if [
         "today",

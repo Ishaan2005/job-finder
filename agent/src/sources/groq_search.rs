@@ -46,6 +46,17 @@ pub fn parse_groq_search_json(text: &str) -> Option<GroqSearchBatch> {
             source_from_url(&url)
         };
 
+        let raw_posted = s("posted");
+        let lower_posted = raw_posted.to_lowercase();
+        let posted = if ["index", "crawl", "cache", "retriev", "discover", "unknown"]
+            .iter()
+            .any(|k| lower_posted.contains(k))
+        {
+            String::new()
+        } else {
+            raw_posted
+        };
+
         batch.accepted.push(JobCandidate {
             title: s("title"),
             company: s("company"),
@@ -56,7 +67,7 @@ pub fn parse_groq_search_json(text: &str) -> Option<GroqSearchBatch> {
             url,
             apply_url,
             requisition_id: s("requisition_id"),
-            posted: s("posted"),
+            posted,
             salary: s("salary"),
             email: s("contact_email"),
             summary: s("summary"),
@@ -88,8 +99,8 @@ Classify every candidate into EXACTLY ONE of: \
 \"individual_job_vacancy\", \"general_hiring_announcement\", \"job_collection_roundup\", \"career_advice_discussion\", \"irrelevant_result\". \
 REJECT and NEVER convert LinkedIn roundups (e.g. \"20 open positions\", \"1000+ jobs\"), general hiring announcements, \"comment interested\" posts, career advice, or search-result pages into individual jobs. \
 Require concrete evidence (specific single role, named employer, and application link or requisition details). \
-Only include jobs posted within the last MAXAGE days if a posting date is explicitly stated on the page; NEVER invent a date or use search-engine crawl date (leave posted empty if unknown). Never invent URLs, companies, or emails. \
-Reply ONLY with JSON: {\"jobs\":[{\"classification\":\"individual_job_vacancy|general_hiring_announcement|job_collection_roundup|career_advice_discussion|irrelevant_result\",\"evidence\":\"exact proof from page of a single open role + employer + apply method\",\"title\":\"\",\"company\":\"\",\"location\":\"\",\"url\":\"\",\"apply_url\":\"official career/ATS apply URL if available else empty\",\"requisition_id\":\"\",\"posted\":\"YYYY-MM-DD or explicit text like 3 days ago, else empty\",\"experience\":\"\",\"employment_type\":\"\",\"salary\":\"\",\"contact_email\":\"\",\"summary\":\"required skills, tech stack, experience and domain (max 50 words)\"}]}"
+STRICT DATE RULE: Only include jobs posted within the last MAXAGE days where the actual job publication date is explicitly stated on the vacancy itself. NEVER use search-engine indexing date, crawl/cache date, or the discovery date of a LinkedIn general post as `posted`. Leave `posted` empty if the vacancy's actual posting date is unknown. Never invent URLs, companies, dates, or emails. \
+Reply ONLY with JSON: {\"jobs\":[{\"classification\":\"individual_job_vacancy|general_hiring_announcement|job_collection_roundup|career_advice_discussion|irrelevant_result\",\"evidence\":\"exact proof from page of a single open role + employer + apply method\",\"title\":\"\",\"company\":\"\",\"location\":\"\",\"url\":\"\",\"apply_url\":\"official career/ATS apply URL if available else empty\",\"requisition_id\":\"\",\"posted\":\"YYYY-MM-DD or explicit text like 3 days ago from the job posting itself, else empty\",\"experience\":\"\",\"employment_type\":\"\",\"salary\":\"\",\"contact_email\":\"\",\"summary\":\"required skills, tech stack, experience and domain (max 50 words)\"}]}"
         .replace("TODAY", today)
         .replace("MAXAGE", &max_age.to_string());
 

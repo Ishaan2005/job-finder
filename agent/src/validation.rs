@@ -13,6 +13,7 @@ pub enum ValidationResult {
     SearchOrGenericPage,
     ExpiredListing,
     NonIndiaLocation,
+    UnknownDate,
     TooOld,
 }
 
@@ -299,34 +300,34 @@ pub fn has_bot_wall_or_login_signal(text: &str) -> bool {
     .any(|p| lower.contains(p))
 }
 
+/// Central strict posting-date and freshness filter (Asia/Kolkata).
+/// Accepts ONLY jobs with a verified posting date within `max_post_age_days` (15 days).
+/// Rejects unknown/missing/ambiguous dates (`UnknownDate`) and older listings (`TooOld`).
 pub fn refresh_date_and_freshness(
     job: &mut Job,
     today: NaiveDate,
     max_post_age_days: i64,
-) -> bool {
-    if let Some(age) = post_age_days(&job.posted, today) {
-        if age <= max_post_age_days {
+) -> ValidationResult {
+    match post_age_days(&job.posted, today) {
+        Some(age) if age <= max_post_age_days => {
             job.date_status = DateStatus::VerifiedRecent;
-            true
-        } else {
-            job.date_status = DateStatus::Older;
-            // Preserve older jobs ONLY when independently verified open
-            job.verification_status == VerificationStatus::VerifiedOpen
-                || job.status == JobStatus::Active
+            ValidationResult::Valid
         }
-    } else {
-        job.date_status = if job.verification_status == VerificationStatus::VerifiedOpen
-            || job.status == JobStatus::Active
-        {
-            DateStatus::DateUnknown
-        } else {
-            DateStatus::Unverified
-        };
-        true
+        Some(_) => {
+            job.date_status = DateStatus::Older;
+            job.status = JobStatus::Expired;
+            job.verification_status = VerificationStatus::Closed;
+            job.verification_note = format!("Posted more than {max_post_age_days} days ago");
+            ValidationResult::TooOld
+        }
+        None => {
+            job.date_status = DateStatus::DateUnknown;
+            ValidationResult::UnknownDate
+        }
     }
 }
 
-pub fn validate_job(job: &mut Job, today: NaiveDate, max_post_age_days: i64) -> ValidationResult {
+pub fn validate_listing_without_date(job: &mut Job) -> ValidationResult {
     if !safe_http_url(&job.url) {
         return ValidationResult::InvalidUrl;
     }
@@ -357,10 +358,13 @@ pub fn validate_job(job: &mut Job, today: NaiveDate, max_post_age_days: i64) -> 
     if !is_valid_linkedin_result(job) {
         return ValidationResult::NonJobPost;
     }
-    if !refresh_date_and_freshness(job, today, max_post_age_days) {
-        job.status = JobStatus::Expired;
-        job.verification_status = VerificationStatus::Closed;
-        return ValidationResult::TooOld;
-    }
     ValidationResult::Valid
+}
+
+pub fn validate_job(job: &mut Job, today: NaiveDate, max_post_age_days: i64) -> ValidationResult {
+    let base = validate_listing_without_date(job);
+    if base != ValidationResult::Valid {
+        return base;
+    }
+    refresh_date_and_freshness(job, today, max_post_age_days)
 }

@@ -248,8 +248,8 @@
     ],
     "enable_search": true
   },
-  "max_post_age_days": 14,
-  "keep_days": 14,
+  "max_post_age_days": 15,
+  "keep_days": 15,
   "dashboard_min_score": 40,
   "require_skill_match": true,
   "max_ai_scores_per_run": 25,
